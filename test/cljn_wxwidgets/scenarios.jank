@@ -285,6 +285,7 @@
           (let [[dialog] (dialogs)
                 [slider] (when dialog (filter #(= :Slider (:type (wx/info %))) (wx/children dialog)))]
             (check [style :circles :dialog-open] (and dialog slider (= 30 (wx/get slider :value))))
+            (check [style :circles :dialog-shown] (and dialog (cpp/.IsShown (cpp/cljnwx.at (n dialog)))))
             (check [style :circles :no-undo-while-previewing] (not (wx/get undo :enabled)))
             (doseq [d (range 32 51 2)] (cpp/wxtest.slide (n slider) (cpp/cast cpp/int d)))
             (settle

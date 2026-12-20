@@ -58,7 +58,7 @@
    and the mount stays, rendering again on the next change. A root the
    user destroys (closing a window) ends the mount."
   [app]
-  (when-let [{:keys [parent view tree queued]} (when (:view @app) @app)]
+  (when-let [{:keys [parent view tree queued show]} (when (:view @app) @app)]
     (reset! queued false)
     (if (and tree (not (wx/alive? (:id tree))))
       (unmount! app)
@@ -69,16 +69,20 @@
           (let [next-tree (reconcile! parent tree desc)]
             (swap! app assoc :tree next-tree)
             (when (not= (:id tree) (:id next-tree))
+              (when show (wx/show! (:id next-tree)))
               (wx/on! (:id next-tree) :destroy
                       (fn [{:keys [source]}]
                         (when (= source (root app))
                           (swap! app dissoc :tree)
                           (unmount! app)))))))))))
 
-(defn mount! [parent view {:keys [watch]}]
+(defn mount!
+  "Render (view) under parent (nil: top level) and again when a watched
+   atom changes. With :show true, every root the view creates is shown."
+  [parent view {:keys [watch show]}]
   (wx/gui (fn []
             (let [queued (atom false)
-                  app (atom {:parent parent :view view :watch watch :queued queued})]
+                  app (atom {:parent parent :view view :watch watch :queued queued :show show})]
               (refresh! app)
               (doseq [a watch]
                 (add-watch a app (fn [_ _ old new]
