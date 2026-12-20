@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "cljn_wxwidgets",
+  "project_id": "f04fc9e7-30f8-4081-a49d-f5cfd608755c"
+}
