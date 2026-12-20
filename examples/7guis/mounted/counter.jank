@@ -1,0 +1,17 @@
+(ns mounted.counter
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]))
+
+(defonce n (atom 0))
+
+(defn view []
+  [wx/Frame {:title "Counter"}
+   [wx/Panel {}
+    [wx/HBox {:gap 8 :padding 12}
+     [wx/TextCtrl {:value (str @n) :read-only true}]
+     [wx/Button {:label "Count" :on {:click (fn [_] (swap! n inc))}}]]]])
+
+(defn open! []
+  (wx/show! (ui/root (ui/mount! nil #'view {:watch [n]}))))
+
+(defn -main [& _] (wx/run! open!))
