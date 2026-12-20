@@ -145,6 +145,11 @@
       (throw (ex-info "Unsupported widget property" {:id id :type t :key k})))
     k))
 
+(def defaults
+  "Value a property returns to when a mounted view stops passing it."
+  {:enabled true :invalid false :read-only false :title "" :label ""
+   :value "" :items [] :selection -1})
+
 (defn get [id k]
   (gui (fn []
          (property! id k)

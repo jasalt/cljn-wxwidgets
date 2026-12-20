@@ -2,6 +2,24 @@
   (:require [cljn-wxwidgets.core :as wx]
             [cljn-wxwidgets.ui :as ui]))
 
+(defn- check [label ok]
+  (when-not ok (println "mounted check failed:" label))
+  ok)
+
+(defn- removed-props
+  "A property the view stops passing returns to its default on the same handle."
+  []
+  (let [flags (atom {:invalid true :enabled false :read-only true})
+        app (ui/mount! nil (fn [] [wx/Frame {} [wx/TextCtrl @flags]]) {:watch []})
+        field (first (wx/children (ui/root app)))
+        before (mapv #(wx/get field %) [:invalid :enabled :read-only])]
+    (reset! flags {})
+    (#'ui/refresh! app)
+    (let [after (mapv #(wx/get field %) [:invalid :enabled :read-only])
+          same (= [field] (wx/children (ui/root app)))]
+      (ui/unmount! app)
+      (check "removed props reset" (and same (= [true false true] before) (= [false true false] after))))))
+
 (defn -main [& _]
   (let [n (atom 0) edits (atom 0) renders (atom 0) passed (atom false)
         view (fn [] (swap! renders inc)
@@ -13,10 +31,13 @@
                  (reset! n "-")
                  (wx/later! (fn []
                               (try
-                                (let [valid (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits))]
+                                (let [valid (and (check "coalesced, no echo"
+                                                        (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
+                                                 (removed-props))]
                                   (ui/unmount! app)
                                   (reset! n 42)
-                                  (reset! passed (and valid (nil? (ui/root app)) (= 2 @renders))))
+                                  (reset! passed (and valid (check "unmount stops renders"
+                                                                   (and (nil? (ui/root app)) (= 2 @renders))))))
                                 (finally (wx/quit!)))))))
              {:keep-alive? true})
     (when @passed (println "ok: mounted"))))

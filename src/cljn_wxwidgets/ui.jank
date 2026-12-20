@@ -6,6 +6,8 @@
 (defn- update-props! [id old opts]
   (doseq [event (keys (:on old)) :when (not (get (:on opts) event))]
     (wx/off! id event))
+  (doseq [k (keys (dissoc old :key :on :grow :align)) :when (not (contains? opts k))]
+    (wx/set! id k (get wx/defaults k)))
   (when (and (contains? opts :items) (not= (:items old) (:items opts)))
     (wx/set! id :items (:items opts)))
   (doseq [[k v] (dissoc opts :items :key :on :grow :align)
