@@ -212,9 +212,11 @@
    Returns false when it was already stopped."
   [id]
   (gui (fn []
-         (swap! handlers dissoc id)
-         (swap! timer-owners dissoc id)
-         (boolean (cpp/cljnwx.stop_timer (cpp/cast cpp/long id))))))
+         ;; Only timers: any other id keeps its handlers.
+         (when (contains? @timer-owners id)
+           (swap! handlers dissoc id)
+           (swap! timer-owners dissoc id))
+         (boolean (and (integer? id) (cpp/cljnwx.stop_timer (cpp/cast cpp/long id)))))))
 
 (defn timer!
   "Call (f {:type :tick :source timer-id}) every ms milliseconds on the wx

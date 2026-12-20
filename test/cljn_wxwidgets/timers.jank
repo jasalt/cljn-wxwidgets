@@ -34,6 +34,20 @@
       (check "second stop is false" (not (wx/stop-timer! t))))
     (wx/destroy! frame)))
 
+(defn- stop-checks
+  "A second stop in the same turn is false. A window id is not a timer:
+   stop-timer! returns false and leaves the window's handlers alone."
+  []
+  (let [frame (wx/Frame {})
+        clicks (atom 0)
+        b (wx/Button {:on {:click (fn [_] (swap! clicks inc))}} frame)
+        t (wx/timer! frame 1000 (fn [_]))]
+    (check "immediate second stop is false" (and (wx/stop-timer! t) (not (wx/stop-timer! t))))
+    (check "stop-timer! on a window is false" (not (wx/stop-timer! b)))
+    (cpp/wxtest.click (n b))
+    (check "window handlers kept" (= 1 @clicks))
+    (wx/destroy! frame)))
+
 (defn- one-shot []
   (let [frame (wx/Frame {})
         before (timer-count)
@@ -109,7 +123,7 @@
     (wx/destroy! frame)))
 
 (defn -main [& _]
-  (wx/run! (fn [] (wx/later! (fn [] (try (repeating) (one-shot) (self-stop) (owner-closed)
+  (wx/run! (fn [] (wx/later! (fn [] (try (repeating) (stop-checks) (one-shot) (self-stop) (owner-closed)
                                          (owner-destroyed) (errors)
                                          (catch cpp/jank.runtime.object_ref e
                                            (check (str "threw " (ex-message e) " " (ex-data e)) false))

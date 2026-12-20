@@ -235,11 +235,14 @@ namespace cljnwx {
   }
   // Stop now; delete later, since a tick handler may stop its own timer
   // while wx is still inside that timer's Notify.
+  // A stopped timer leaves the table at once, so a second stop returns false.
   inline bool stop_timer(long id) {
     auto it = timers().find(id);
     if (it == timers().end()) return false;
-    it->second->Stop();
-    wxTheApp->CallAfter([id] { timers().erase(id); });
+    std::shared_ptr<ticker> t(std::move(it->second));
+    timers().erase(it);
+    t->Stop();
+    wxTheApp->CallAfter([t] {});
     return true;
   }
   inline bool timer_running(long id) {
@@ -248,8 +251,10 @@ namespace cljnwx {
   }
   inline long timer_count() { return static_cast<long>(timers().size()); }
   inline void stop_owned_timers(long owner) {
+    std::vector<long> owned;
     for (auto &[id, t] : timers())
-      if (t->owner == owner) stop_timer(id);
+      if (t->owner == owner) owned.push_back(id);
+    for (long id : owned) stop_timer(id);
   }
 
   inline void watch_destroy(long id) {
