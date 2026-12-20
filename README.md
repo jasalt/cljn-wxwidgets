@@ -1,6 +1,6 @@
 # cljn-wxwidgets
 
-Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The build scripts and [native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md) work; the public API below is a design, not yet implemented. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
+Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The handles and mounted APIs support Counter, Temperature Converter and Flight Booker. The remaining examples and some API details below are planned. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
 
 With the [sibling ClojureNative checkout](docs/plan.md#tooling) in place, check wx header loading and UTF-8 conversion on Linux:
 
@@ -11,6 +11,8 @@ nix develop
 ./dev smoke     # JIT
 ./run smoke     # AOT, builds target/smoke
 ./run-tests     # AOT under Xvfb
+./dev counter   # or temperature, flight
+./run mounted-counter  # or mounted-temperature, mounted-flight
 ```
 
 In `./dev`, close the last window and evaluate `(cljn-wxwidgets.hello/open!)` over nREPL to open another. `(cljn-wxwidgets.core/quit!)` exits the process. In `./run`, closing the last window exits.
