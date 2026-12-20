@@ -184,3 +184,49 @@
 
 (defwidget TextCtrl "Create a text field. Application writes do not fire :edit." [opts parent]
   (register! (cpp/cljnwx.field (cpp/cast cpp/long (live! parent))) :TextCtrl parent opts))
+
+(defn HBox [opts & children] (into [HBox opts] children))
+
+(defn VBox [opts & children] (into [VBox opts] children))
+
+(defn- layout-plan [owner seen node]
+  (let [box? (vector? node)
+        opts (if box? (second node) (:layout (info node)))
+        {:keys [grow align padding gap] :or {grow 0 align :expand padding 0 gap 0}} opts]
+    (when-not (and (every? #(and (integer? %) (<= 0 % 2147483647)) [grow padding gap])
+                   (#{:expand :center :start} align))
+      (throw (ex-info "Invalid layout options" {:opts opts})))
+    (merge {:grow grow :align ({:expand 0 :center 1 :start 2} align) :padding padding :gap gap}
+           (if box?
+             (let [[kind _ & nodes] node]
+               (when-not (or (= kind HBox) (= kind VBox))
+                 (throw (ex-info "Expected HBox or VBox" {})))
+               {:horizontal (= kind HBox) :items (mapv #(layout-plan owner seen %) nodes)})
+             (do (when (or (not= owner (:parent (info node))) (@seen node))
+                   (throw (ex-info "Invalid or repeated layout child" {:id node})))
+                 (swap! seen conj node)
+                 {:id node})))))
+
+(defn- build-box [{:keys [horizontal items padding gap]}]
+  (let [box (cpp/cljnwx.box (cpp/cast cpp/bool horizontal))]
+    (doseq [[idx {:keys [id grow align] :as item}] (map-indexed vector items)]
+      (when (pos? idx) (cpp/.AddSpacer box (cpp/cast cpp/int gap)) nil)
+      (let [nested (when-not id (build-box item))]
+        (cpp/cljnwx.add box (if id (cpp/cast (:* cpp/wxSizer) cpp/nullptr) (cpp/unbox (:* cpp/wxSizer) nested))
+                        (cpp/cast cpp/long (or id 0)) (cpp/cast cpp/int grow) (cpp/cast cpp/int align) (cpp/cast cpp/int 0))))
+    (if (pos? padding)
+      (let [outer (cpp/cljnwx.box false)]
+        (cpp/cljnwx.add outer box (cpp/cast cpp/long 0) (cpp/cast cpp/int 1) (cpp/cast cpp/int 0) (cpp/cast cpp/int padding))
+        (cpp/box outer))
+      (cpp/box box))))
+
+(defn layout! [owner layout]
+  (gui (fn []
+         (live! owner)
+         (when-not (vector? layout) (throw (ex-info "Expected layout vector" {})))
+         (let [plan (layout-plan owner (atom #{}) layout)
+               window (cpp/cljnwx.at (cpp/cast cpp/long owner))]
+           (cpp/.SetSizer window cpp/nullptr)
+           (cpp/.SetSizer window (cpp/unbox (:* cpp/wxSizer) (build-box plan)))
+           (cpp/.Layout window)
+           owner))))

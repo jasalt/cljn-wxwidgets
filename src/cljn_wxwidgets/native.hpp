@@ -58,6 +58,15 @@ namespace cljnwx {
     return put(new wxTextCtrl(at(parent), wxID_ANY));
   }
 
+  inline wxSizer *box(bool horizontal) {
+    return new wxBoxSizer(horizontal ? wxHORIZONTAL : wxVERTICAL);
+  }
+  inline void add(wxSizer *box, wxSizer *nested, long id, int grow, int align, int pad) {
+    int flags = wxALL | (align == 0 ? wxEXPAND : align == 1 ? wxALIGN_CENTER : 0);
+    if (nested) box->Add(nested, grow, flags, pad);
+    else box->Add(at(id), grow, flags, pad);
+  }
+
   // Never capture GC-managed objects in a wx callback.
   inline bool dispatch(long id, char const *type, wxString const &value = {}) noexcept {
     try {

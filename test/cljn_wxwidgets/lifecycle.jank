@@ -18,6 +18,8 @@
     (wx/set! frame :title "Ä")
     (check (= "Ä" (wx/get frame :title)))
     (check (= :Frame (wx/widget-type wx/Frame)))
+    (wx/layout! panel (wx/HBox {:gap 8 :padding 12} child label field))
+    (wx/layout! panel (wx/VBox {} field (wx/HBox {} label child)))
     (check (= [child label field] (wx/children panel)))
     (check (= "Name" (wx/get label :label)))
     (wx/on! field :edit #(swap! edits conj (:value %)))
