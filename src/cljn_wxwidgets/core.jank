@@ -64,8 +64,11 @@
   (cpp/cljnwx.grid_editor_cell (cpp/cast cpp/long id) (cpp/cast cpp/int c) (cpp/cast cpp/int r)
                                (cpp/cast cpp/std.string text)))
 
-(defn- restore-cell! [id cell]
-  (when (cpp/cljnwx.alive (cpp/cast cpp/long id))
+(defn- restore-cell! [id [c r :as cell]]
+  ;; The handler may have shrunk the grid since.
+  (when (and (cpp/cljnwx.alive (cpp/cast cpp/long id))
+             (< c (cpp/cljnwx.grid_cols (cpp/cast cpp/long id)))
+             (< r (cpp/cljnwx.grid_rows (cpp/cast cpp/long id))))
     (let [shown (clojure.core/get (get-in @widgets [id :cells]) cell "")]
       (when-not (= shown (cell-text id cell)) (editor-cell! id cell shown)))))
 
@@ -440,18 +443,24 @@
                ;; [columns rows]; cells outside the new size are dropped.
                :size (let [[cols rows] v]
                        (cpp/cljnwx.grid_size n (int-in! k rows 0 int-max) (int-in! k cols 0 int-max))
-                       (swap! widgets update-in [id :cells]
-                              #(into {} (filter (fn [[[c r] _]] (and (< c cols) (< r rows)))) %)))
-               ;; Labels default to wx's A, B, ... and 1, 2, ...
-               :col-labels (let [cols (cpp/cljnwx.grid_cols n)]
+                       (swap! widgets update id
+                              (fn [w] (-> w
+                                          (update :cells #(into {} (filter (fn [[[c r] _]] (and (< c cols) (< r rows)))) %))
+                                          (update :col-labels #(vec (take cols %)))
+                                          (update :row-labels #(vec (take rows %)))))))
+               ;; Labels default to wx's A, B, ... and 1, 2, ...; labels no
+               ;; longer given go back to the default ("" asks wx for it).
+               :col-labels (let [cols (cpp/cljnwx.grid_cols n)
+                                 old (get id k)]
                              (when (> (count v) cols) (throw (ex-info "More labels than columns" {k v})))
-                             (doseq [[c label] (map-indexed vector v)]
-                               (cpp/cljnwx.grid_col_label n (cpp/cast cpp/int c) (cpp/cast cpp/std.string (str label))))
+                             (doseq [c (range (max (count v) (count old)))]
+                               (cpp/cljnwx.grid_col_label n (cpp/cast cpp/int c) (cpp/cast cpp/std.string (str (nth v c "")))))
                              (swap! widgets assoc-in [id k] (vec v)))
-               :row-labels (let [rows (cpp/cljnwx.grid_rows n)]
+               :row-labels (let [rows (cpp/cljnwx.grid_rows n)
+                                 old (get id k)]
                              (when (> (count v) rows) (throw (ex-info "More labels than rows" {k v})))
-                             (doseq [[r label] (map-indexed vector v)]
-                               (cpp/cljnwx.grid_row_label n (cpp/cast cpp/int r) (cpp/cast cpp/std.string (str label))))
+                             (doseq [r (range (max (count v) (count old)))]
+                               (cpp/cljnwx.grid_row_label n (cpp/cast cpp/int r) (cpp/cast cpp/std.string (str (nth v r "")))))
                              (swap! widgets assoc-in [id k] (vec v)))
                ;; {[col row] text}: only cells whose text changed are written.
                :cells (let [[cols rows] (get id :size)

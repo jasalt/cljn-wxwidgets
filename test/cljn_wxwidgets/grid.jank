@@ -50,6 +50,27 @@
     (check "shrink drops cells" (= {[1 0] "3"} (wx/get g :cells)))
     (wx/destroy! frame)))
 
+(defn- labels-and-resize
+  "Labels no longer given return to wx's defaults; shrinking trims them.
+   A handler that shrinks the grid during an edit does not break the restore."
+  []
+  (let [frame (wx/Frame {})
+        g (wx/Grid {:size [3 3] :col-labels ["foo" "bar"] :row-labels ["x"]} frame)
+        label (fn [c] (cpp/cljnwx.grid_col_label_of (n g) (i c)))]
+    (wx/set! g :col-labels ["baz"])
+    (check (str "fewer labels: rest default " [(label 0) (label 1)]) (= ["baz" "B"] [(label 0) (label 1)]))
+    (wx/set! g :col-labels [])
+    (wx/set! g :row-labels [])
+    (check "cleared labels default" (= ["A" "1"] [(label 0) (cpp/cljnwx.grid_row_label_of (n g) (i 0))]))
+    (wx/set! g :col-labels ["p" "q" "r"])
+    (wx/set! g :size [1 3])
+    (check "shrink trims labels" (= ["p"] (wx/get g :col-labels)))
+    (wx/set! g :size [3 3])
+    (wx/on! g :cell-edit (fn [_] (wx/set! g :size [1 1])))
+    (edit g [2 2] "v" true)
+    (check "restore after shrink skipped" (= [1 1] (wx/get g :size)))
+    (wx/destroy! frame)))
+
 (defn- editing []
   (let [frame (wx/Frame {})
         g (wx/Grid {:size [3 3] :cells {[0 0] "42"}} frame)
@@ -86,7 +107,7 @@
     (wx/destroy! frame)))
 
 (defn -main [& _]
-  (wx/run! (fn [] (wx/later! (fn [] (try (writes-only-changes) (editing) (mounted)
+  (wx/run! (fn [] (wx/later! (fn [] (try (writes-only-changes) (labels-and-resize) (editing) (mounted)
                                          (catch cpp/jank.runtime.object_ref e
                                            (check (str "threw " (ex-message e) " " (ex-data e)) false))
                                          (finally (wx/quit!))))))

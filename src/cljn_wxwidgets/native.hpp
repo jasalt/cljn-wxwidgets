@@ -145,8 +145,16 @@ namespace cljnwx {
   inline std::string grid_text(long id, int col, int row) {
     return utf8(grid_at(id)->GetCellValue(row, col));
   }
-  inline void grid_col_label(long id, int col, std::string const &s) { grid_at(id)->SetColLabelValue(col, text(s)); }
-  inline void grid_row_label(long id, int row, std::string const &s) { grid_at(id)->SetRowLabelValue(row, text(s)); }
+  // An empty label restores wx's default (A, B, ... and 1, 2, ...): the
+  // string table would otherwise keep and show "".
+  inline void grid_col_label(long id, int col, std::string const &s) {
+    auto *g = grid_at(id);
+    g->SetColLabelValue(col, s.empty() ? g->GetTable()->wxGridTableBase::GetColLabelValue(col) : text(s));
+  }
+  inline void grid_row_label(long id, int row, std::string const &s) {
+    auto *g = grid_at(id);
+    g->SetRowLabelValue(row, s.empty() ? g->GetTable()->wxGridTableBase::GetRowLabelValue(row) : text(s));
+  }
   inline std::string grid_col_label_of(long id, int col) { return utf8(grid_at(id)->GetColLabelValue(col)); }
   inline std::string grid_row_label_of(long id, int row) { return utf8(grid_at(id)->GetRowLabelValue(row)); }
   inline void min_size(long id, int w, int h) { at(id)->SetMinSize(wxSize(w, h)); }
