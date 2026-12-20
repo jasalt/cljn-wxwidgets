@@ -3,4 +3,4 @@
 
 (defn -main [& _]
   (when (= "ä" (cpp/.ToStdString (cpp/wxString.FromUTF8 "ä") cpp/wxConvUTF8))
-    (println "ok: wxWidgets headers")))
+    (println "ok: smoke")))

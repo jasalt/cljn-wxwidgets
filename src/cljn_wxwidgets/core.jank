@@ -4,11 +4,16 @@
 
 (defonce ^:private state (atom {:phase :new :last 0 :jobs {}}))
 
+(defonce ^:private handlers (atom {}))
+
 (defn dispatch! [id event value]
-  (when (= event "job")
+  (if (= event "job")
     (when-let [f (get-in @state [:jobs id])]
       (swap! state update :jobs dissoc id)
-      (f))))
+      (f))
+    (let [type (keyword event)]
+      (when-let [handler (clojure.core/get @handlers [id type])]
+        (handler (cond-> {:type type :source id} (= type :edit) (assoc :value value)))))))
 
 (defn later! [f]
   (let [id (:last (swap! state
@@ -37,6 +42,10 @@
          :error (throw v)
          (do (swap! state update :jobs dissoc id)
              (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))))))))
+
+(defn listen! [id type f]
+  (swap! handlers assoc [id type] f)
+  id)
 
 (defn quit! [] (gui #(cpp/cljnwx.quit)))
 

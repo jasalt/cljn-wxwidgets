@@ -1,0 +1,47 @@
+(ns cljn-wxwidgets.lifecycle
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.hello :as hello])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(defn check [value]
+  (when-not value (throw (ex-info "lifecycle check failed" {}))))
+
+(defn exercise! [done]
+  (let [frame (hello/open!)
+        window (cpp/cljnwx.at (cpp/cast cpp/long frame))
+        child (cpp/cljnwx.button (cpp/cast cpp/long frame) (cpp/wxString. "Click"))
+        field (cpp/cljnwx.field (cpp/cast cpp/long frame))
+        tc (cpp/cast (:* cpp/wxTextCtrl) (cpp/cljnwx.at field))]
+    (cpp/.ChangeValue tc (cpp/wxString.FromUTF8 "ä"))
+    (check (= "ä" (cpp/cljnwx.utf8 (cpp/.GetValue tc))))
+    (cpp/.Destroy tc)
+    (check (not (cpp/cljnwx.alive field)))
+    (cpp/cljnwx.bind_click child)
+    (let [seen (atom [])]
+      (wx/listen! child :click #(swap! seen conj %))
+      (cpp/wxtest.click child)
+      (wx/listen! child :click (fn [_] (swap! seen conj :replacement)))
+      (cpp/wxtest.click child)
+      (check (= [{:type :click :source child} :replacement] @seen)))
+    (cpp/.Destroy window)
+    (check (cpp/cljnwx.alive (cpp/cast cpp/long frame)))
+    (future
+      (try
+        (check (wx/gui #(boolean (cpp/cljnwx.main_thread))))
+        (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long frame))))))
+        (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long child))))))
+        (check (> (hello/open!) frame))
+        (reset! done true)
+        (finally (wx/quit!))))))
+
+(defn -main [& _]
+  (let [done (atom false)]
+    (wx/run! (fn []
+               ;; Hold setup until the worker times out, before the loop drains jobs.
+               (check @(future (try (wx/gui (fn [] false) 20)
+                                    (catch cpp/jank.runtime.object_ref e
+                                      (= 20 (:timeout-ms (ex-data e)))))))
+               (exercise! done))
+             {:keep-alive? true})
+    (check @done)
+    (println "ok: lifecycle")))

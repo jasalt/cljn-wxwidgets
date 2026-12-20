@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-./run smoke --build-only
-GDK_BACKEND=x11 xvfb-run -a target/smoke | grep -Fx 'ok: wxWidgets headers'
+export GDK_BACKEND=x11
+if (($# == 0)); then set -- smoke lifecycle; fi
+for suite in "$@"; do
+  ./run "$suite" --build-only
+  output=$(timeout "${WX_TEST_TIMEOUT:-60}" xvfb-run -a "target/$suite" 2>&1) || {
+    echo "$suite failed: $output" >&2
+    exit 1
+  }
+  printf '%s\n' "$output"
+  grep -Fxq "ok: $suite" <<< "$output" || exit 1
+done

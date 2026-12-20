@@ -13,7 +13,7 @@ fi
 # separate arguments for -I, -D and -L and doesn't accept -pthread.
 wx_output=$("$WX_CONFIG" --cxxflags --libs core,base)
 read -r -a wx_words <<< "${wx_output//$'\n'/ }"
-flags=(-I src --module-path src:examples:examples/7guis:test)
+flags=(-I src -I test --module-path src:examples:examples/7guis:test)
 for word in "${wx_words[@]}"; do
   case $word in
     -pthread) ;;
