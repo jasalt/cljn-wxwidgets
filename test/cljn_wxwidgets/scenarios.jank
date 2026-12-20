@@ -10,7 +10,9 @@
             [handles.flight :as hf]
             [mounted.flight :as mf]
             [handles.timer :as htm]
-            [mounted.timer :as mtm])
+            [mounted.timer :as mtm]
+            [handles.crud :as hcr]
+            [mounted.crud :as mcr])
   (:include "cljn_wxwidgets/events.hpp"))
 
 (def failures (atom []))
@@ -174,6 +176,76 @@
                       (check [style :timer :closed] (not (wx/timer-running? t)))
                       (k)))))))))))))))
 
+;; CRUD: filter, select, rename across the filter boundary, delete. Checks
+;; selected record identity, visible rows, editor contents and focus.
+(defn- crud [style frame k]
+  (let [{[prefix name surname] :TextCtrl [list] :ListBox [create update delete] :Button} (widgets frame)
+        shown (fn [] {:rows (wx/get list :items) :sel (wx/get list :selection)
+                      :name (wx/get name :value) :surname (wx/get surname :value)
+                      :update (wx/get update :enabled) :delete (wx/get delete :enabled)})
+        pick (fn [i] (cpp/wxtest.pick (n list) (cpp/cast cpp/int i)))]
+    (check [style :crud :initial]
+           (= {:rows ["Emil, Hans" "Mustermann, Max" "Tisch, Roman"] :sel -1 :name "" :surname ""
+               :update false :delete false} (shown)))
+    (edit prefix "M")
+    (settle
+     (fn []
+       (check [style :crud :filtered] (= [["Mustermann, Max"] -1] [(wx/get list :items) (wx/get list :selection)]))
+       (edit prefix "")
+       (settle
+        (fn []
+          (pick 1)
+          (settle
+           (fn []
+             (check [style :crud :selected]
+                    (= {:rows ["Emil, Hans" "Mustermann, Max" "Tisch, Roman"] :sel 1 :name "Max" :surname "Mustermann"
+                        :update true :delete true} (shown)))
+             ;; Filter keeps the same person selected at a new row index.
+             (edit prefix "m")
+             (settle
+              (fn []
+                (check [style :crud :identity-kept] (= [["Mustermann, Max"] 0] [(wx/get list :items) (wx/get list :selection)]))
+                ;; Rename across the filter boundary while the user edits:
+                ;; the surname field keeps focus through every update.
+                (cpp/wxtest.focus (n surname))
+                (edit surname "Zander")
+                (settle
+                 (fn []
+                   (check [style :crud :focus-kept] (cpp/wxtest.focused (n surname)))
+                   (click update)
+                   (settle
+                    (fn []
+                      (check [style :crud :renamed-out]
+                             (= {:rows [] :sel -1 :name "Max" :surname "Zander" :update false :delete false} (shown)))
+                      (check [style :crud :focus-after-update] (cpp/wxtest.focused (n surname)))
+                      (edit prefix "")
+                      (settle
+                       (fn []
+                         ;; Renamed row sorted last; nothing selected after it was hidden.
+                         (check [style :crud :renamed-row]
+                                (= [["Emil, Hans" "Tisch, Roman" "Zander, Max"] -1]
+                                   [(wx/get list :items) (wx/get list :selection)]))
+                         (pick 2)
+                         (settle
+                          (fn []
+                            (click delete)
+                            (settle
+                             (fn []
+                               (check [style :crud :deleted]
+                                      (= {:rows ["Emil, Hans" "Tisch, Roman"] :sel -1 :name "Max" :surname "Zander"
+                                          :update false :delete false} (shown)))
+                               ;; Create from the editor contents; the new row is not selected.
+                               (edit name "Ada")
+                               (edit surname "Byron")
+                               (click create)
+                               (settle
+                                (fn []
+                                  (check [style :crud :created]
+                                         (= [["Byron, Ada" "Emil, Hans" "Tisch, Roman"] -1]
+                                            [(wx/get list :items) (wx/get list :selection)]))
+                                  (wx/destroy! frame)
+                                  (k)))))))))))))))))))))))
+
 (defn- run-all [done]
   (let [steps [#(counter :handles (hc/open!) hc/n %)
                #(counter :mounted (mc/open!) mc/n %)
@@ -182,7 +254,9 @@
                #(flight :handles (hf/open!) %)
                #(flight :mounted (mf/open!) %)
                #(timer :handles htm/open! %)
-               #(timer :mounted mtm/open! %)]]
+               #(timer :mounted mtm/open! %)
+               #(crud :handles (hcr/open!) %)
+               #(crud :mounted (mcr/open!) %)]]
     ((reduce (fn [k step] #(step k)) done (reverse steps)))))
 
 (defn -main [& _]

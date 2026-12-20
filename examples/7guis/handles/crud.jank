@@ -1,0 +1,55 @@
+(ns handles.crud
+  "CRUD, imperative wiring. The database is an atom and a ListBox shows the
+   filtered rows. After every change the list is rebuilt and the selected
+   person (an id, not a row number) is selected again when still listed.
+   Application writes fire no :select, so rebuilding is not a user choice."
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.crud :as crud]))
+
+(defn open! []
+  (let [frame (wx/Frame {:title "CRUD"})
+        panel (wx/Panel {} frame)
+        prefix (wx/TextCtrl {} panel)
+        list (wx/ListBox {:grow 1} panel)
+        name (wx/TextCtrl {:grow 1} panel)
+        surname (wx/TextCtrl {:grow 1} panel)
+        create (wx/Button {:label "Create"} panel)
+        update (wx/Button {:label "Update"} panel)
+        delete (wx/Button {:label "Delete"} panel)
+        label (fn [text] (wx/StaticText {:label text} panel))
+        db (atom crud/initial)
+        selected (atom nil)
+        rows (atom [])
+        refresh! (fn []
+                   (let [p (wx/get prefix :value)
+                         people (reset! rows (crud/filtered @db p))
+                         sel (reset! selected (crud/visible-selection @db p @selected))]
+                     (wx/set! list :items (mapv (comp crud/display second) people))
+                     (wx/set! list :selection (or (first (keep-indexed #(when (= sel (first %2)) %1) people)) -1))
+                     (wx/set! update :enabled (some? sel))
+                     (wx/set! delete :enabled (some? sel))))
+        person (fn [] {:name (wx/get name :value) :surname (wx/get surname :value)})]
+    (wx/layout! panel (wx/VBox {:gap 8 :padding 12}
+                               (wx/HBox {:gap 8} (label "Filter prefix:") prefix)
+                               (wx/HBox {:gap 8 :grow 1}
+                                        list
+                                        (wx/VBox {:gap 8 :grow 1}
+                                                 (wx/HBox {:gap 8} (label "Name:") name)
+                                                 (wx/HBox {:gap 8} (label "Surname:") surname)))
+                               (wx/HBox {:gap 8} create update delete)))
+    (wx/on! prefix :edit (fn [_] (refresh!)))
+    (wx/on! list :select
+            (fn [{:keys [value]}]
+              (when-let [id (first (get @rows value))]
+                (reset! selected id)
+                (let [p (get-in @db [:people id])]
+                  (wx/set! name :value (:name p))
+                  (wx/set! surname :value (:surname p))))
+              (refresh!)))
+    (wx/on! create :click (fn [_] (swap! db crud/create (person)) (refresh!)))
+    (wx/on! update :click (fn [_] (swap! db crud/update-person @selected (person)) (refresh!)))
+    (wx/on! delete :click (fn [_] (swap! db crud/delete @selected) (refresh!)))
+    (refresh!)
+    (wx/show! frame)))
+
+(defn -main [& _] (wx/run! open!))

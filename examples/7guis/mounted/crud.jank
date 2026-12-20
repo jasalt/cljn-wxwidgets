@@ -1,0 +1,61 @@
+(ns mounted.crud
+  "CRUD, mounted: one atom holds the database, filter, form text and the
+   selected person id. The list shows the filtered rows, and its controlled
+   :selection is the row of that id, so the selection follows the person,
+   not a row number, as rows are filtered, renamed or deleted."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.crud :as crud]))
+
+(def initial {:db crud/initial :prefix "" :selected nil :name "" :surname ""})
+
+(defn- listed [{:keys [db prefix]}] (crud/filtered db prefix))
+
+(defn- select [s id]
+  (let [p (get-in s [:db :people id])]
+    (assoc s :selected id :name (:name p "") :surname (:surname p ""))))
+
+(defn- deselect-hidden [s]
+  (assoc s :selected (crud/visible-selection (:db s) (:prefix s) (:selected s))))
+
+(defn- person [s] (select-keys s [:name :surname]))
+
+(defn- change! [state f] (swap! state #(deselect-hidden (f %))))
+
+(defn- field [state k]
+  [wx/TextCtrl {:value (get @state k) :grow 1
+                :on {:edit #(swap! state assoc k (:value %))}}])
+
+(defn view [state]
+  (let [{:keys [selected] :as s} @state
+        rows (listed s)]
+    [wx/Frame {:title "CRUD"}
+     [wx/Panel {}
+      [wx/VBox {:gap 8 :padding 12}
+       [wx/HBox {:gap 8}
+        [wx/StaticText {:label "Filter prefix:"}]
+        [wx/TextCtrl {:value (:prefix s)
+                      :on {:edit #(change! state (fn [s] (assoc s :prefix (:value %))))}}]]
+       [wx/HBox {:gap 8 :grow 1}
+        [wx/ListBox {:grow 1
+                     :items (mapv (comp crud/display second) rows)
+                     :selection (or (first (keep-indexed #(when (= selected (first %2)) %1) rows)) -1)
+                     :on {:select #(swap! state (fn [s]
+                                                  (if-let [id (first (get (listed s) (:value %)))]
+                                                    (select s id)
+                                                    (assoc s :selected nil))))}}]
+        [wx/VBox {:gap 8 :grow 1}
+         [wx/HBox {:gap 8} [wx/StaticText {:label "Name:"}] (field state :name)]
+         [wx/HBox {:gap 8} [wx/StaticText {:label "Surname:"}] (field state :surname)]]]
+       [wx/HBox {:gap 8}
+        [wx/Button {:label "Create" :on {:click (fn [_] (change! state #(update % :db crud/create (person %))))}}]
+        [wx/Button {:label "Update" :enabled (some? selected)
+                    :on {:click (fn [_] (change! state #(update % :db crud/update-person (:selected %) (person %))))}}]
+        [wx/Button {:label "Delete" :enabled (some? selected)
+                    :on {:click (fn [_] (change! state #(update % :db crud/delete (:selected %))))}}]]]]]))
+
+(defn open! []
+  (let [state (atom initial)]
+    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state]})))))
+
+(defn -main [& _] (wx/run! open!))
