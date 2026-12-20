@@ -6,7 +6,7 @@ Duplicate check, 2026-12-20, `clojurenative/clojurenative` issues and PRs search
 
 ## Current behavior
 
-[`current.jank`](current.jank), run with `./run.sh` (needs `JANK`, `WX` and Xvfb). Tested with ClojureNative `kvymx…-jank-git` and nixpkgs wxwidgets 3.2.11, both on glibc 2.42:
+[`current.jank`](current.jank), run with `./run.sh current` (needs `JANK`, `WX_CONFIG` and Xvfb). Tested with ClojureNative `4rqk5…-jank-git` (origin/main era) and nixpkgs wxwidgets 3.2.12, both on glibc 2.44:
 
 ```text
 cpp/cast rejected:        true
@@ -32,8 +32,27 @@ void* route gives the right wxTextEntry*? false
 2. **`cpp/unsafe-cast` accepts the downcast too.** A C-style cast compiles in C++. `IsCStyleConvertible` returns false here; why needs investigation. A null-literal dummy expression of a class-pointer type is a likely suspect.
 3. **Optional, separate: `cpp/dynamic-cast`.** It is a new special form (analyzer, IR, codegen), so it is larger. Propose only after 1 lands.
 
-With 1 alone, cljn-wxwidgets needs no per-type C++ helpers. The handle table knows each widget's type, and wx's own check `(cpp/.IsKindOf w (cpp/wxCLASSINFO …))` can guard the unchecked cast where needed.
+With 1 alone, cljn-wxwidgets needs no per-type C++ helpers.
+
+## Implementation
+
+Commit `a98db7e29` on branch `llm-wxwidgets-support` (`../clojurenative-wxwidgets`, pushed to the personal fork `jasalt/clojurenative`, not upstream). It takes the `Sema::BuildCXXNamedCast` route from proposal 1, but inside ClojureNative instead of CppInterOp: a new `cpp_util::is_static_castable` (`compiler+runtime/src/cpp/jank/analyze/cpp_util.cpp`) builds `static_cast<T>(e)` on an lvalue `OpaqueValueExpr` of the source type under an `SFINAETrap`. `analyze_cpp_cast` tries it last, after constructors, implicit and trait conversions, and emits the existing `cpp_unsafe_cast` node. `analyze_cpp_unsafe_cast` also accepts anything it accepts.
+
+Clang keeps enforcing the rules, so these are still rejected: unrelated classes, a downcast from a virtual base, and dropping const with `cpp/cast`. Tests in `compiler+runtime/test/jank/cpp/cast/`: `pass-base-pointer-to-derived-pointer`, `…-with-offset` (second base), `pass-base-reference-to-derived-reference`, `pass-int-to-enum`, `pass-scoped-enum-to-int`, `fail-unrelated-class-pointers`, `fail-derived-from-virtual-base`, `fail-drop-const`, plus `unsafe-cast/pass-base-pointer-to-derived-pointer`. The full suite passes: 931 jank files, 128 doctest cases, both in a cmake build and in the Nix package build. The book's `cpp-interop/cast.md` documents the downcast.
+
+[`fixed.jank`](fixed.jank), run with `./run.sh fixed` inside `nix develop` from the repository root:
+
+```text
+value: ä
+wxTextEntry* matches C++? true
+unrelated class still rejected? true
+```
+
+Left open, both pre-existing and outside this fix:
+
+- `IsCStyleConvertible` still rejects things a C-style cast allows. For example, `cpp/unsafe-cast` rejects a downcast that also drops const (`b const*` → `d*`), and casts between unrelated class pointers, although the book says `cpp/unsafe-cast` handles the latter.
+- `cpp/dynamic-cast` (proposal 3). The handle table knows each widget's type, and wx's own check `(cpp/.IsKindOf w (cpp/wxCLASSINFO …))` can guard the unchecked cast where needed.
 
 ## Contribution route
 
-Branch from `origin/main` in `../clojurenative`. Add an analyzer test next to the existing `cpp/cast` tests, using the toolkit-free shape/circle example, including a second-base case like `square : mixin, shape`. Then build with the same Nix flake cljn-wxwidgets uses (see the [plan](../../plan.md#tooling)) and rerun `current.jank` against it.
+If the issue is filed and the maintainers want a PR, the commit above is the starting point. It is one commit on `origin/main` with tests and docs. cljn-wxwidgets builds against it through its flake (see the [plan](../../plan.md#tooling)).

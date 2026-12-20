@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Env: JANK (ClojureNative binary), WX (wxWidgets prefix sharing JANK's glibc).
+# Usage: ./run.sh [current|fixed]   (default: current)
+# Run inside `nix develop` from the repository root, which provides JANK,
+# WX_CONFIG and xvfb-run. current.jank shows the problem on any ClojureNative;
+# fixed.jank needs branch llm-wxwidgets-support.
 set -euo pipefail
 cd "$(dirname "$0")"
-WX=${WX:?set WX to a wxWidgets 3.2 prefix, e.g. nixpkgs wxwidgets_3_2}
-exec xvfb-run -a "${JANK:-jank}" \
-  -I "$WX/lib/wx/include/gtk3-unicode-3.2" -I "$WX/include/wx-3.2" \
-  -D WXUSINGDLL -D __WXGTK__ -L "$WX/lib" -lwx_gtk3u_core-3.2 -lwx_baseu-3.2 \
-  --module-path . run current.jank
+name=${1:-current}
+wx_config=${WX_CONFIG:-wx-config}
+flags=()
+for f in $("$wx_config" --cxxflags --libs core,base); do
+  case $f in
+    -pthread) ;;
+    -I*|-D*|-L*) flags+=("${f:0:2}" "${f:2}") ;;
+    *) flags+=("$f") ;;
+  esac
+done
+exec xvfb-run -a "${JANK:-jank}" "${flags[@]}" --module-path . run "$name.jank"
