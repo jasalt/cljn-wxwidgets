@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 source scripts/wx-flags.sh
 name=${1:-hello}
 case $name in
-  hello|counter|temperature|flight) name=dev-$name ;;
-  mounted-counter|mounted-temperature|mounted-flight) exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.dev-${name#mounted-}" -- mounted ;;
+  hello|counter|temperature|flight|timer|crud) name=dev-$name ;;
+  mounted-counter|mounted-temperature|mounted-flight|mounted-timer|mounted-crud) exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.dev-${name#mounted-}" -- mounted ;;
 esac
 exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.$name"

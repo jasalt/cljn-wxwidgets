@@ -9,6 +9,10 @@ Target: all [seven tasks](https://eugenkiss.github.io/7guis/tasks) in both `hand
 ```
  See the [comparison protocol](../../docs/research/comparison.md).
 
+## Timer clock
+
+Both Timer variants measure elapsed time with `support/clock.jank` (`std::chrono::steady_clock`, copied from `cljn-qt`), because a tick is only a wakeup. `open!` takes an optional clock, so `test/cljn_wxwidgets/scenarios.jank` checks elapsed time and progress at fixed fake timestamps.
+
 ## Shared domain logic
 
 `examples/7guis/domain/` is manually synchronized with the same directory in `cljn-qt`. Initial copy: `cljn-qt` at `02ea09f` (see [source license](LICENSE.domain)). Neither project loads the other's files. Keep toolkit dependencies outside `domain/`. Apply domain changes to both copies and compare them before comparing toolkit results. From the parent of both checkouts:

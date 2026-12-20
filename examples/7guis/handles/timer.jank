@@ -1,0 +1,43 @@
+(ns handles.timer
+  "Timer, imperative: a window-owned timer wakes the handler, which samples
+   a steady clock, advances the domain state and writes gauge and label.
+   Closing the window stops the timer."
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.timer :as timer]
+            [support.clock :refer [now-seconds]]))
+
+(def gauge-range 1000)
+
+(defn open!
+  "now: the clock in seconds; tests pass a fake one."
+  ([] (open! now-seconds))
+  ([now]
+   (let [frame (wx/Frame {:title "Timer"})
+         panel (wx/Panel {} frame)
+         gauge (wx/Gauge {:range gauge-range} panel)
+         label (wx/StaticText {} panel)
+         slider (wx/Slider {:min 0 :max (timer/->slider timer/max-duration)
+                            :value (timer/->slider (:duration timer/initial))} panel)
+         reset (wx/Button {:label "Reset"} panel)
+         state (atom timer/initial)
+         last (atom (now))
+         show! (fn [s]
+                 (wx/set! gauge :value (long (* gauge-range (timer/progress s))))
+                 (wx/set! label :label (timer/label s)))]
+     (wx/layout! panel (wx/VBox {:gap 8 :padding 12}
+                                (wx/HBox {:gap 8} (wx/StaticText {:label "Elapsed:"} panel) gauge)
+                                label
+                                (wx/HBox {:gap 8} (wx/StaticText {:label "Duration:"} panel) slider)
+                                reset))
+     ;; A tick is a wakeup, not a measured interval: use the clock.
+     (wx/timer! frame timer/tick-ms
+                (fn [_] (let [t (now) dt (- t @last)]
+                          (reset! last t)
+                          (show! (swap! state timer/tick dt)))))
+     ;; :change fires during the drag, so the gauge follows it.
+     (wx/on! slider :change #(show! (swap! state timer/set-duration (timer/<-slider (:value %)))))
+     (wx/on! reset :click (fn [_] (show! (swap! state timer/reset))))
+     (show! @state)
+     (wx/show! frame))))
+
+(defn -main [& _] (wx/run! open!))

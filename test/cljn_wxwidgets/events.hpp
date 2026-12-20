@@ -60,6 +60,13 @@ namespace wxtest {
     it->second->Notify();
     return true;
   }
+  // The live timer owned by window owner, or 0.
+  inline long timer_of(long owner) {
+    for (auto &[id, t] : cljnwx::timers())
+      if (t->owner == owner && t->IsRunning()) return id;
+    return 0;
+  }
+
   // Close as the user does, leaving the frame scheduled for deletion.
   inline void close_only(long id) { cljnwx::at(id)->Close(true); }
 

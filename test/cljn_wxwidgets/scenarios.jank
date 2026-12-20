@@ -8,7 +8,9 @@
             [handles.temperature :as ht]
             [mounted.temperature :as mt]
             [handles.flight :as hf]
-            [mounted.flight :as mf])
+            [mounted.flight :as mf]
+            [handles.timer :as htm]
+            [mounted.timer :as mtm])
   (:include "cljn_wxwidgets/events.hpp"))
 
 (def failures (atom []))
@@ -127,13 +129,60 @@
                    (wx/destroy! frame)
                    (k)))))))))))))
 
+;; Timer: elapsed and progress at fixed fake-clock timestamps; duration
+;; changed while running; reset; close while ticking stops the timer.
+(defn- timer [style open! k]
+  (let [clock (atom 100.0)
+        frame (open! #(deref clock))
+        {[gauge] :Gauge [slider] :Slider [reset] :Button labels :StaticText} (widgets frame)
+        elapsed (first (filter #(re-matches #"[0-9.]+s" (wx/get % :label)) labels))
+        t (cpp/wxtest.timer_of (n frame))
+        tick-at (fn [s] (reset! clock (+ 100.0 s)) (cpp/wxtest.notify (n t)))
+        shown (fn [] [(wx/get elapsed :label) (wx/get gauge :value)])]
+    (check [style :timer :owned] (pos? t))
+    (check [style :timer :initial] (= ["0.0s" 0] (shown)))
+    (tick-at 3.0)
+    (settle
+     (fn []
+       ;; 3 s of 15 s.
+       (check [style :timer :t3] (= ["3.0s" 200] (shown)))
+       ;; Lower the duration below elapsed: the gauge is full and time stops.
+       (cpp/wxtest.slide (n slider) (cpp/cast cpp/int 20))
+       (tick-at 6.0)
+       (settle
+        (fn []
+          (check [style :timer :stopped-at-duration] (= ["3.0s" 1000 20] (conj (shown) (wx/get slider :value))))
+          ;; Raise it again: elapsed resumes.
+          (cpp/wxtest.slide (n slider) (cpp/cast cpp/int 100))
+          (tick-at 7.5)
+          (settle
+           (fn []
+             (check [style :timer :resumed] (= ["4.5s" 450] (shown)))
+             (click reset)
+             (settle
+              (fn []
+                (check [style :timer :reset] (= ["0.0s" 0] (shown)))
+                (tick-at 8.0)
+                (settle
+                 (fn []
+                   (check [style :timer :after-reset] (= ["0.5s" 50] (shown)))
+                   ;; Close while ticking: the timer stops before deletion.
+                   (cpp/wxtest.close_only (n frame))
+                   (tick-at 20.0)
+                   (settle
+                    (fn []
+                      (check [style :timer :closed] (not (wx/timer-running? t)))
+                      (k)))))))))))))))
+
 (defn- run-all [done]
   (let [steps [#(counter :handles (hc/open!) hc/n %)
                #(counter :mounted (mc/open!) mc/n %)
                #(temperature :handles (ht/open!) %)
                #(temperature :mounted (mt/open!) %)
                #(flight :handles (hf/open!) %)
-               #(flight :mounted (mf/open!) %)]]
+               #(flight :mounted (mf/open!) %)
+               #(timer :handles htm/open! %)
+               #(timer :mounted mtm/open! %)]]
     ((reduce (fn [k step] #(step k)) done (reverse steps)))))
 
 (defn -main [& _]

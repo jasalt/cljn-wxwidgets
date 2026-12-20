@@ -1,0 +1,8 @@
+(ns cljn-wxwidgets.dev-timer
+  (:require [handles.timer :as handles]
+            [mounted.timer :as mounted]
+            [cljn-wxwidgets.core :as wx]
+            [jank.nrepl.server.core :as nrepl]))
+
+(defn -main [& [style]]
+  (wx/run! (if (= "mounted" style) mounted/open! handles/open!) {:start-nrepl nrepl/background-main}))
