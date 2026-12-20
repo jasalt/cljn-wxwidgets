@@ -212,9 +212,19 @@
 (defwidget Choice "Create a single-selection dropdown." [opts parent]
   (register! (cpp/cljnwx.choice (cpp/cast cpp/long (live! parent))) :Choice parent opts))
 
-(defn HBox [opts & children] (into [HBox opts] children))
+(defonce ^:private boxes (atom {}))
 
-(defn VBox [opts & children] (into [VBox opts] children))
+(defn box-kind
+  "`:HBox` or `:VBox` for a box constructor or tag, else nil. Layout data is
+   tagged with keywords, so vectors built before a reload stay valid."
+  [constructor]
+  (if (#{:HBox :VBox} constructor) constructor (clojure.core/get @boxes constructor)))
+
+(defn HBox [opts & children] (into [:HBox opts] children))
+
+(defn VBox [opts & children] (into [:VBox opts] children))
+
+(swap! boxes assoc HBox :HBox VBox :VBox)
 
 (defn- layout-plan [owner seen node]
   (let [box? (vector? node)
@@ -226,9 +236,9 @@
     (merge {:grow grow :align ({:expand 0 :center 1 :start 2} align) :padding padding :gap gap}
            (if box?
              (let [[kind _ & nodes] node]
-               (when-not (or (= kind HBox) (= kind VBox))
+               (when-not (box-kind kind)
                  (throw (ex-info "Expected HBox or VBox" {})))
-               {:horizontal (= kind HBox) :items (mapv #(layout-plan owner seen %) nodes)})
+               {:horizontal (= :HBox (box-kind kind)) :items (mapv #(layout-plan owner seen %) nodes)})
              (do (when (or (not= owner (:parent (info node))) (@seen node))
                    (throw (ex-info "Invalid or repeated layout child" {:id node})))
                  (swap! seen conj node)
