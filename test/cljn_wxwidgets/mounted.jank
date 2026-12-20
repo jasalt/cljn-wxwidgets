@@ -60,6 +60,30 @@
          (check "mount ends with its root" (and (nil? (ui/root app)) (nil? (:view @app))))
          (check "destroy handler errors reach on-error" (= ["cleanup boom"] @errors)))))
 
+(defn- layout-option-change
+  "Changing a reused widget's :grow re-lays out its parent, keeping the widget."
+  []
+  (let [g (atom 0)
+        app (ui/mount! nil (fn [] [wx/Frame {}
+                                   [wx/Panel {}
+                                    [wx/HBox {}
+                                     [wx/Button {:label "a" :grow @g}]
+                                     [wx/Button {:label "b"}]]]])
+                       {:watch []})
+        frame (ui/root app)
+        panel (first (wx/children frame))
+        button (first (wx/children panel))
+        width (fn [] (first (str/split (second (str/split (cpp/wxtest.sizes_after_resize
+                                                            (cpp/cast cpp/long frame) (cpp/cast cpp/long button)
+                                                            (cpp/cast cpp/int 400) (cpp/cast cpp/int 100)) #" ")) #"x")))
+        before (parse-long (width))]
+    (reset! g 1)
+    (#'ui/refresh! app)
+    (let [after (parse-long (width))
+          same (= button (first (wx/children panel)))]
+      (ui/unmount! app)
+      (check (str "grow change re-lays out " before " -> " after) (and same (> after before))))))
+
 (defn- lone-child-fills
   "A Frame's single Panel fills the frame in both directions."
   []
@@ -105,7 +129,7 @@
                                 (let [valid (and (check "coalesced, no echo"
                                                         (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
                                                  (removed-props)
-                                                 (lone-child-fills) (nil-view) (app-destroy-handler)
+                                                 (lone-child-fills) (layout-option-change) (nil-view) (app-destroy-handler)
                                                  (controlled-value))]
                                   (ui/unmount! app)
                                   (reset! n 42)

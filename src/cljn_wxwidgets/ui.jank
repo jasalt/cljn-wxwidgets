@@ -35,14 +35,20 @@
           slots (mapv (fn [idx [_ o]] (if (contains? o :key) [:key (:key o)] [:pos idx])) (range (count children)) children)
           _ (when-not (= (count slots) (count (set slots))) (throw (ex-info "Duplicate sibling key" {})))
           _ (when (and t reuse?) (update-props! id (:opts old) opts))
+          _ (when (and t reuse? (not= (select-keys opts [:grow :align]) (select-keys (:opts old) [:grow :align])))
+              (wx/layout-opts! id opts))
           nodes (render-children (or id parent) previous slots children)
-          layout (mapv :layout nodes)]
+          layout (mapv :layout nodes)
+          ;; What the sizer depends on: ids and boxes plus each widget's
+          ;; :grow and :align, so changing those re-lays out.
+          sig (mapv :sig nodes)]
       (doseq [[slot node] previous :when (not (some #{slot} slots)) child (:owned node)]
         (wx/destroy! child))
-      (when (and t (or (seq children) (seq previous)) (or (not reuse?) (not= layout (:content old))))
+      (when (and t (or (seq children) (seq previous)) (or (not reuse?) (not= sig (:content old))))
         (wx/layout! id (if (and (= 1 (count layout)) (vector? (first layout)))
                          (first layout) (into [:VBox {:fill true}] layout))))
-      {:id id :kind kind :opts opts :children (zipmap slots nodes) :content layout
+      {:id id :kind kind :opts opts :children (zipmap slots nodes) :content sig
+       :sig (if id [id (select-keys opts [:grow :align])] (into [kind opts] sig))
        :owned (if id [id] (mapcat :owned nodes))
        :layout (or id (into [kind opts] layout))})))
 

@@ -485,6 +485,12 @@
     id
     (catch cpp/jank.runtime.object_ref e (destroy! id) (throw e))))
 
+(defn layout-opts!
+  "Replace the :grow and :align id has in its parent's layout. Takes effect
+   at the next layout! of the parent."
+  [id opts]
+  (gui (fn [] (live! id) (swap! widgets assoc-in [id :layout] (select-keys opts [:grow :align])) id)))
+
 (defwidget Frame "Create a top-level window and return its handle." [opts]
   (register! (cpp/cljnwx.frame (cpp/wxString. "")) :Frame nil opts))
 
