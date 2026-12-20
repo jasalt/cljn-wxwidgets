@@ -15,7 +15,7 @@ Both versions paint `domain.circles/draw-commands` in a `Canvas` `:paint` handle
 
 ## Cells
 
-Both versions show `domain.cells` display values in a plain `Grid`. Opening a cell's editor shows its formula (`wx/edit-text!` in `:edit-start`). Committing runs `domain.cells/edit`, and the Grid writes only the cells whose text changed: the scenario counts native writes per edit. The mounted version derives `:cells` (up to 2600 entries) on every render, and the Grid compares them with what it last wrote. The pull variant (`domain/cells_pull.jank`, a virtual table) would need a `wxGridTableBase` subclass and is not ported.
+Both versions show `domain.cells` display values in a plain `Grid`. Opening a cell's editor shows its formula (`wx/edit-text!` in `:edit-start`). Committing runs `domain.cells/edit`, and the Grid writes only the cells whose text changed: the scenario counts these display writes per edit (editor text and the restore after an edit are not counted). The mounted version derives `:cells` (up to 2600 entries) on every render, and the Grid compares them with what it last wrote. The pull variant (`domain/cells_pull.jank`, a virtual table) would need a `wxGridTableBase` subclass and is not ported.
 
 ## Timer clock
 

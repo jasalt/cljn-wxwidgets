@@ -42,7 +42,7 @@ Each measurement changes one decision against a named baseline.
 
 **Result:** values are the same, and the ordered version does 2 fewer evaluations. The diamond's join (`D0`) and its dependent are each evaluated once.
 
-**Effect on native writes: none.** The Grid writes only cells whose display text changed (the `grid` and `scenarios` suites), so the extra evaluations never reach wx. This is the same trade-off cljn-qt reports for `reactive.cells`. Ordering is a domain decision and needs no toolkit layer.
+**Effect on native writes: not measured here.** This experiment counts domain evaluations only. Expected to be none, because the Grid writes only cells whose display text changed (counted display writes in the `grid` and `scenarios` suites), so extra evaluations that produce the same text never reach wx. This is the same trade-off cljn-qt reports for `reactive.cells`. Ordering is a domain decision and needs no toolkit layer.
 
 ## 3. Shared editable binding: Temperature Converter
 
@@ -65,17 +65,17 @@ Each measurement changes one decision against a named baseline.
 
 **Mutation:** dropping the binding's `:destroy` cleanup leaves 2 bindings alive and fails the check. Cleanup has to be tied to the widget's lifetime explicitly. An `add-watch` on an application atom outlives the window otherwise.
 
-**Result:** the binding is correct, but **it is not better than the baseline.** The baseline already has no echo and keeps the caret. The binding saves one `:on {:edit ...}` per field but adds a second update path (a watch plus `later!`) beside the mounted view. A property can then be written by both, so the "one owner per property" rule from the README no longer holds.
+**Result:** the binding is correct, but **it is not shown to be better than the baseline.** The baseline was not run in this experiment. Its no-echo and caret results come from separate suites (`typing`, `scenarios`), not from a side-by-side run with the same input. The bindings count above is the binding's own cleanup counter, not an inspection of the atom's watches. Each edit also queues a `later!` write of its value, so fast typing without the loop running in between could replay stale text. That was not tested. The binding saves one `:on {:edit ...}` per field but adds a second update path (a watch plus `later!`) beside the mounted view. A property can then be written by both, so the "one owner per property" rule from the README no longer holds.
 
 ## Conclusions
 
 1. **No reactive layer in core.** For the 7GUIs tasks the single-atom design already gives what the paper's separation is for: no feedback, an unchanged caret, and cleanup tied to the mount. A layer would add a second way to write the same property.
 2. **Ordering matters only with several atoms.** If an application splits state across atoms that derive from each other, it needs a transaction (as in `:ordered`) to avoid glitches. That can stay an application library, because it needs nothing from wx.
 3. **Cleanup is the real hazard:** any watch on an application atom must be removed on `:destroy`. Experiment 3's mutation shows a leak otherwise. The library already does this for mounts and timers, and an external layer must do the same.
-4. **Cells ordering is a domain choice:** `edit-ordered` saves evaluations but no native writes, because the Grid already diffs.
+4. **Cells ordering is a domain choice:** `edit-ordered` saves evaluations. Its effect on native writes was not measured, but the Grid's diff should hide it.
 
 ## Threats to validity
 
-- The cases are small and synthetic, and the counts come from a single run. They are deterministic, so they are reproducible, but no timing was measured.
+- Scope: these are three small probes. They support a preliminary decision (no layer in core), not a full comparison. The cases are small and synthetic, and the counts come from a single run. They are deterministic, so they are reproducible, but no timing was measured.
 - Typing uses `WriteText` on the control (`wxtest.type`), not OS keyboard input.
 - `:ordered` was not tried in the examples themselves, because they have only one atom each.
