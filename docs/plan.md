@@ -28,7 +28,8 @@ Settled by the [native-boundary spike](research/spikes/2026-12-20-native-boundar
 - the handle table, `id → wxWeakRef<wxWindow>`
 - event binding and copying event fields to plain data
 - `wxString` and value conversions
-- one downcast helper per supported widget type, since ClojureNative cannot cast `wxWindow*`. This goes away if `cpp/cast` gains `static_cast` semantics upstream ([draft](upstream-issues/2026-12-20-cpp-downcast/README.md)). Never work around it with a `void*` round trip: that gives wrong pointers for multiply inherited classes such as `wxTextCtrl`.
+
+Use `cpp/cast` in ClojureNative, not per-widget C++ helpers. The [pinned fork](upstream-issues/2026-12-20-cpp-downcast/README.md) supports `static_cast` semantics. Before `(cpp/cast (:* cpp/wxTextCtrl) w)`, check that the handle is live and its registered type matches: this cast adjusts the pointer but does not check the runtime type. Never round-trip through `void*`; that loses the adjustment for secondary bases such as `wxTextEntry`. Require the fork until an upstream build passes `docs/upstream-issues/2026-12-20-cpp-downcast/run.sh fixed`.
 
 Everything else is ClojureNative: handler and state tables, option handling, layout, reconciliation and the public API. Property setters may call wx directly through `cpp/` on a downcast pointer. The C++ stays in the header rather than in `cpp/raw` forms, so the build's header-change check sees it. Budget: a few hundred lines; growth beyond that is a signal to revisit the design.
 
