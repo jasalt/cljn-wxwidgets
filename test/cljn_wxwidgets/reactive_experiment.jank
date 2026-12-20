@@ -1,0 +1,96 @@
+(ns cljn-wxwidgets.reactive-experiment
+  "Measurements for docs/research/reactive-layer.md. Prints one EDN map per
+   measurement, then ok: reactive-experiment when every expectation holds."
+  (:require [cljn-wxwidgets.core :as wx]
+            [research.reactive :as r]
+            [domain.temperature :as t]
+            [domain.cells :as cells])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- expect [label ok]
+  (when-not ok (println "reactive check failed:" label) (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- pump [] (cpp/wxtest.pump (cpp/cast cpp/long 30)))
+
+;; 1. Diamond: a -> b = a+1, a -> c = 2a, d = b + c. An observer of d
+;;    records every value it sees. Glitch: a d not equal to 3a+1.
+(defn- diamond [policy]
+  (let [a (atom 1)
+        b (r/derived policy inc a)
+        c (r/derived policy #(* 2 %) a)
+        d (r/derived policy + b c)
+        seen (atom [])
+        recomputes (atom 0)]
+    (add-watch d ::obs (fn [_ _ _ v] (swap! seen conj v)))
+    (add-watch b ::count (fn [& _] (swap! recomputes inc)))
+    (add-watch c ::count (fn [& _] (swap! recomputes inc)))
+    (add-watch d ::count (fn [& _] (swap! recomputes inc)))
+    (doseq [v [2 3 4]] (if (= policy :ordered) (r/transact! #(reset! a v)) (reset! a v)))
+    (let [glitches (count (remove #{7 10 13} @seen))]
+      (doseq [x [b c d]] (r/dispose! x))
+      {:policy policy :seen @seen :glitches glitches :writes @recomputes})))
+
+;; 2. Temperature: the baseline is the mounted example's wiring (an atom and
+;;    a controlled :value). Measure edit echoes and caret preservation.
+(defn- temperature []
+  (let [frame (wx/Frame {})
+        c (wx/TextCtrl {} frame)
+        f (wx/TextCtrl {} frame)
+        state (atom t/initial)
+        edits (atom [])
+        live-before @r/bindings]
+    ;; Edit occurrences are recorded as they reach the state.
+    (r/bind-text! c state [:celsius] (fn [s v] (swap! edits conj [:c v]) (t/edit s :celsius v)))
+    (r/bind-text! f state [:fahrenheit] (fn [s v] (swap! edits conj [:f v]) (t/edit s :fahrenheit v)))
+    (doseq [ch ["1" "0" "0"]] (cpp/wxtest.type (n c) ch) (pump))
+    (let [after-type {:c (wx/get c :value) :f (wx/get f :value) :caret (cpp/wxtest.caret_at (n c))}]
+      ;; Application replacement: never an edit occurrence.
+      (swap! state t/edit :fahrenheit "32")
+      (pump)
+      (let [after-replace {:c (wx/get c :value) :f (wx/get f :value)}
+            result {:after-type after-type :after-replace after-replace
+                    :edit-occurrences (count @edits) :echo (count (filter #(= :f (first %)) @edits))}]
+        (wx/destroy! frame)
+        (pump)
+        ;; Cleanup: the binding's watch is gone with the widget.
+        (assoc result :bindings-after-destroy (- @r/bindings live-before))))))
+
+;; 3. Cells: breadth-first (domain.cells/edit) vs dependency-ordered
+;;    (edit-ordered) on a diamond-shaped sheet, counting evaluations.
+(defn- cells-diamond []
+  (let [sheet (cells/load-cells cells/empty-sheet
+                                [[[0 0] "1"] [[1 0] "=add(A0, 1)"] [[2 0] "=mul(A0, 2)"]
+                                 [[3 0] "=add(B0, C0)"] [[4 0] "=add(D0, B0)"]])
+        run (fn [edit] (let [{:keys [evaluated sheet]} (edit sheet [0 0] "5")]
+                         {:evaluated (count evaluated) :E0 (cells/value sheet [4 0])}))]
+    {:breadth-first (run cells/edit) :ordered (run cells/edit-ordered)}))
+
+(defn -main [& _]
+  (wx/run!
+   (fn []
+     (wx/later!
+      (fn []
+        (try
+          (let [w (diamond :watch) o (diamond :ordered)]
+            (prn {:diamond-watch w}) (prn {:diamond-ordered o})
+            (expect "watch policy glitches" (pos? (:glitches w)))
+            (expect "ordered policy is glitch-free" (zero? (:glitches o)))
+            (expect "ordered recomputes d once per change" (= [7 10 13] (:seen o))))
+          (let [tm (temperature)]
+            (prn {:temperature tm})
+            (expect "typed text and caret kept" (= {:c "100" :f "212" :caret 3} (:after-type tm)))
+            (expect "replacement written" (= {:c "0" :f "32"} (:after-replace tm)))
+            (expect "no edit echo" (zero? (:echo tm)))
+            (expect "binding cleaned up" (zero? (:bindings-after-destroy tm))))
+          (let [cd (cells-diamond)]
+            (prn {:cells cd})
+            (expect "same values" (= (get-in cd [:breadth-first :E0]) (get-in cd [:ordered :E0])))
+            (expect "ordered evaluates no more" (<= (get-in cd [:ordered :evaluated]) (get-in cd [:breadth-first :evaluated]))))
+          (catch cpp/jank.runtime.object_ref e (expect (str "threw " (ex-message e)) false))
+          (finally (wx/quit!))))))
+   {:keep-alive? true})
+  (when (empty? @failures) (println "ok: reactive-experiment")))

@@ -1,0 +1,95 @@
+(ns research.reactive
+  "Experiment, not part of the library: one-way derived values and shared
+   editable bindings over plain atoms, after Crossing State Lines §§3-4.
+   See docs/research/reactive-layer.md.
+
+   derived: a read-only atom kept equal to (f @a @b ...). Two propagation
+   policies are compared: :watch (each source change recomputes at once,
+   as naive add-watch wiring does) and :ordered (sources are settled first,
+   then each derived value recomputes once, in dependency order).
+
+   bind-text!: a TextCtrl and a path in an atom share the text. It keeps
+   apart the three things the paper distinguishes: the control's current
+   text (owned by the toolkit while the user types), edit occurrences
+   (:edit events, which call on-edit) and application replacements (atom
+   changes, written with set!, which never fires :edit)."
+  (:require [cljn-wxwidgets.core :as wx]))
+
+;; --- derived values ---------------------------------------------------------
+
+(defonce ^:private graph (atom {}))  ; derived atom -> {:sources :f :rank}
+
+(defn- rank [src] (get-in @graph [src :rank] 0))
+
+(defn- recompute! [d]
+  (let [{:keys [sources f]} (@graph d)
+        v (apply f (map deref sources))]
+    (when-not (= v @d) (reset! d v))))
+
+(def ^:dynamic *batch* nil)  ; atom of derived atoms awaiting recompute
+
+(defn- dependents [src] (for [[d {:keys [sources]}] @graph :when (some #(identical? src %) sources)] d))
+
+(defn derived
+  "A read-only atom holding (apply f (map deref sources)). policy is
+   :watch or :ordered. Returns the atom; dispose! removes it."
+  [policy f & sources]
+  (let [d (atom (apply f (map deref sources)))
+        key (gensym "derived")]
+    (swap! graph assoc d {:sources sources :f f :key key :policy policy
+                          :rank (inc (reduce max 0 (map rank sources)))})
+    (doseq [s sources]
+      (add-watch s key
+                 (fn [_ _ old new]
+                   (when-not (= old new)
+                     (if (and (= policy :ordered) *batch*)
+                       (swap! *batch* conj d)
+                       (recompute! d))))))
+    d))
+
+(defn dispose!
+  "Stop d following its sources."
+  [d]
+  (when-let [{:keys [sources key]} (@graph d)]
+    (doseq [s sources] (remove-watch s key))
+    (swap! graph dissoc d)))
+
+(defn transact!
+  "Run f, then recompute :ordered derived values once each, lowest rank
+   first, repeating until none is pending."
+  [f]
+  (let [pending (atom #{})]
+    (binding [*batch* pending]
+      (f)
+      (loop []
+        (when-let [ds (seq @pending)]
+          (let [d (first (sort-by rank ds))]
+            (swap! pending disj d)
+            (recompute! d)
+            (recur)))))))
+
+;; --- shared editable binding ------------------------------------------------
+
+(defonce bindings (atom 0))  ; live bind-text! bindings, for cleanup checks
+
+(defn bind-text!
+  "Share the text of TextCtrl id with (get-in @state path).
+   on-edit: (fn [state-value text] new-state-value), the edit occurrence.
+   Application replacements are written only when they differ from the
+   control's text. Unbinds itself when id is destroyed. Returns a stop fn."
+  [id state path on-edit]
+  (let [key (gensym "bind")
+        stopped (atom false)
+        stop (fn [] (when (compare-and-set! stopped false true)
+                      (remove-watch state key)
+                      (swap! bindings dec)))]
+    (swap! bindings inc)
+    (wx/set! id :value (str (get-in @state path)))
+    (wx/on! id :edit (fn [{:keys [value]}] (swap! state on-edit value)))
+    (add-watch state key
+               (fn [_ _ old new]
+                 (let [v (get-in new path)]
+                   (when (not= (get-in old path) v)
+                     (wx/later! #(when (wx/alive? id) (wx/set! id :value (str v))))))))
+    (wx/on! id :destroy (fn [_] (stop)))
+    stop))
