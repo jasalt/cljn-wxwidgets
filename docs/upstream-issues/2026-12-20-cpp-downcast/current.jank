@@ -9,13 +9,18 @@ inline bool start() {
 }
 inline wxWindow *make_text(wxWindow *parent) { return new wxTextCtrl(parent, wxID_ANY, \"start\"); }
 inline long addr(void const *p) { return reinterpret_cast<long>(p); }
+/* A null wxWindow* for cast probes, so analysis succeeding never creates a widget. */
+inline wxWindow *no_window() { return nullptr; }
 
 /* Workaround: one C++ helper per target type. */
 inline wxTextCtrl *as_text_ctrl(wxWindow *w) { return dynamic_cast<wxTextCtrl *>(w); }
 ")
 
-(defn rejected? [form]
-  (try (eval form) false (catch cpp/jank.error_ref _ true)))
+(defn rejected?
+  "Analyzes a cast at runtime. The form returns a keyword, so only the cast can fail."
+  [cast-form]
+  (try (eval (list 'let* ['p cast-form] :accepted)) false
+       (catch cpp/jank.error_ref _ true)))
 
 (cpp/start)
 (let [frame (cpp/new cpp/wxFrame cpp/nullptr (cpp/cast cpp/int -1) (cpp/wxString. "t"))
@@ -23,9 +28,9 @@ inline wxTextCtrl *as_text_ctrl(wxWindow *w) { return dynamic_cast<wxTextCtrl *>
       tc    (cpp/as_text_ctrl w)]
   ;; 1. The direct spellings are rejected by the analyzer (compile time, so via eval).
   (println "cpp/cast rejected:       "
-           (rejected? '(cpp/cast (:* cpp/wxTextCtrl) (cpp/make_text cpp/nullptr))))
+           (rejected? '(cpp/cast (:* cpp/wxTextCtrl) (cpp/no_window))))
   (println "cpp/unsafe-cast rejected:"
-           (rejected? '(cpp/unsafe-cast (:* cpp/wxTextCtrl) (cpp/make_text cpp/nullptr))))
+           (rejected? '(cpp/unsafe-cast (:* cpp/wxTextCtrl) (cpp/no_window))))
 
   ;; 2. The per-type C++ helper works.
   (println "helper value:            " (cpp/.ToStdString (cpp/.GetValue tc) cpp/wxConvUTF8))
