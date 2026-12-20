@@ -10,6 +10,25 @@
 
 (def ^:dynamic *delivery* nil)
 
+(defn print-error [e context]
+  (println "wx callback failed" context (ex-message e) (ex-data e)))
+
+(defonce ^{:doc "(fn [exception context]) called for errors thrown by event
+   handlers and later! jobs. context is {:phase :handler|:job ...}."}
+  on-error (atom print-error))
+
+(defmacro ^:private guarded
+  "Evaluate body; on any exception return [:error ex-info], else [:ok value]."
+  [& body]
+  `(try [:ok (do ~@body)]
+        (catch cpp/jank.runtime.object_ref e# [:error e#])
+        (catch cpp/std.exception e# [:error (ex-info (cpp/.what e#) {:kind :exception})])
+        (catch cpp/jank.error_ref _# [:error (ex-info "ClojureNative runtime error" {:kind :jank-error})])))
+
+(defn- report! [e context]
+  (let [[status] (guarded (@on-error e context))]
+    (when (= :error status) (println "wx on-error failed" context (ex-message e)))))
+
 (defn veto! [event]
   (when-not (and (cpp/cljnwx.main_thread) (= :close (:type event))
                  (identical? event (:event *delivery*)))
@@ -20,7 +39,9 @@
   (case event
     "job" (when-let [f (get-in @state [:jobs id])]
             (swap! state update :jobs dissoc id)
-            (f))
+            (let [[status v] (guarded (f))]
+              (when (= :error status) (report! v {:phase :job :job id})))
+            nil)
     "destroy" (let [cleanup (get-in @handlers [id :destroy])]
                 (swap! handlers dissoc id)
                 (swap! widgets dissoc id)
@@ -32,8 +53,8 @@
           veto (atom false)]
       (when-let [handler (get-in @handlers [id type])]
         (binding [*delivery* {:event e :veto veto}]
-          (try (handler e)
-               (catch cpp/jank.runtime.object_ref err (println "wx handler failed" e err)))))
+          (let [[status v] (guarded (handler e))]
+            (when (= :error status) (report! v {:phase :handler :event e})))))
       @veto)))
 
 (defn later! [f]
@@ -54,9 +75,7 @@
    (if (cpp/cljnwx.main_thread)
      (f)
      (let [p (promise)
-           id (later! #(deliver p (try [:ok (f)]
-                                       (catch cpp/jank.runtime.object_ref e [:error e])
-                                       (catch :default _ [:error (ex-info "GUI callback failed" {})]))))
+           id (later! #(deliver p (guarded (f))))
            [status v] (cpp/cljnwx.wait_for p (cpp/cast cpp/long timeout-ms) [:timeout])]
        (case status
          :ok v

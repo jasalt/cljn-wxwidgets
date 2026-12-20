@@ -47,6 +47,12 @@
       (check (= [{:type :click :source child} :replacement] @seen)))
     (wx/on! frame :close wx/veto!)
     (check (not (cpp/.Close window)))
+    (let [errors (atom [])]
+      (reset! wx/on-error (fn [e context] (swap! errors conj [(ex-message e) (:phase context)])))
+      (wx/on! frame :close (fn [e] (wx/veto! e) (cpp/wxtest.native_failure)))
+      (check (not (cpp/.Close window)))
+      (check (= [["native boom" :handler]] @errors))
+      (reset! wx/on-error wx/print-error))
     (wx/off! frame :close)
     (wx/destroy! frame)
     (check (cpp/cljnwx.alive (cpp/cast cpp/long frame)))
@@ -61,14 +67,27 @@
         (reset! done true)
         (finally (wx/quit!))))))
 
+(defn- job-errors!
+  "A failing job reaches on-error with its message and data; later jobs run."
+  [ok]
+  (let [errors (atom []) after (atom false)]
+    (reset! wx/on-error (fn [e context] (swap! errors conj [(ex-message e) (ex-data e) (:phase context)])))
+    (wx/later! #(throw (ex-info "boom" {:k 1})))
+    (wx/later! #(reset! after true))
+    (wx/later! (fn []
+                 (reset! wx/on-error wx/print-error)
+                 (reset! ok (and (= [["boom" {:k 1} :job]] @errors) @after))))))
+
 (defn -main [& _]
-  (let [done (atom false)]
+  (let [done (atom false) jobs-ok (atom false)]
     (wx/run! (fn []
                ;; Hold setup until the worker times out, before the loop drains jobs.
                (check @(future (try (wx/gui (fn [] false) 20)
                                     (catch cpp/jank.runtime.object_ref e
                                       (= 20 (:timeout-ms (ex-data e)))))))
-               (exercise! done))
+               (job-errors! jobs-ok)
+               (wx/later! #(exercise! done)))
              {:keep-alive? true})
     (check @done)
+    (check @jobs-ok)
     (println "ok: lifecycle")))
