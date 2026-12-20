@@ -1,0 +1,87 @@
+(ns cljn-wxwidgets.grid
+  "Grid writes only changed cells, edits show the text a handler supplies,
+   and after editing the cell shows its :cells text again."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "grid check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- i [v] (cpp/cast cpp/int v))
+(defn- writes [] (cpp/wxtest.grid_writes))
+(defn- shown [g [c r]] (cpp/cljnwx.grid_text (n g) (i c) (i r)))
+(defn- edit [g [c r] typed commit?] (cpp/wxtest.grid_edit (n g) (i c) (i r) typed (cpp/cast cpp/bool commit?)))
+
+(defn- writes-only-changes []
+  (let [frame (wx/Frame {})
+        before (writes)
+        g (wx/Grid {:size [26 100] :cells {[0 0] "1" [1 0] "2"}
+                    :col-labels (mapv #(str (char (+ 65 %))) (range 26)) :row-labels (mapv str (range 100))}
+                   frame)]
+    (check "size" (= [26 100] (wx/get g :size)))
+    (check "initial writes" (= 2 (- (writes) before)))
+    (check "labels" (and (= "Z" (cpp/cljnwx.grid_col_label_of (n g) (i 25)))
+                         (= "0" (cpp/cljnwx.grid_row_label_of (n g) (i 0)))))
+    (let [w (writes)]
+      (wx/set! g :cells {[0 0] "1" [1 0] "3" [25 99] "z"})
+      (check (str "one changed and one new cell written " (- (writes) w)) (= 2 (- (writes) w)))
+      (check "shown" (= ["1" "3" "z"] (mapv #(shown g %) [[0 0] [1 0] [25 99]]))))
+    (let [w (writes)]
+      (wx/set! g :cells {[1 0] "3" [25 99] "z"})
+      (check "removed cell cleared, one write" (and (= 1 (- (writes) w)) (= "" (shown g [0 0])))))
+    (let [w (writes)]
+      (wx/set! g :cells {[1 0] "3" [25 99] "z"})
+      (check "same cells, no writes" (= w (writes))))
+    (check "out of range cell rejected"
+           (try (wx/set! g :cells {[26 0] "x"}) false (catch cpp/jank.runtime.object_ref _ true)))
+    (wx/set! g :size [2 2])
+    (check "shrink drops cells" (= {[1 0] "3"} (wx/get g :cells)))
+    (wx/destroy! frame)))
+
+(defn- editing []
+  (let [frame (wx/Frame {})
+        g (wx/Grid {:size [3 3] :cells {[0 0] "42"}} frame)
+        seen (atom [])]
+    (wx/on! g :edit-start (fn [{:keys [cell] :as e}] (swap! seen conj (dissoc e :source)) (wx/edit-text! "=formula")))
+    (wx/on! g :edit-end (fn [e] (swap! seen conj (dissoc e :source))))
+    (wx/on! g :cell-edit (fn [e] (swap! seen conj (dissoc e :source))))
+    (check "editor shows edit-text" (= "=formula" (edit g [0 0] "=1 + 1" true)))
+    (check "cell shows :cells text after commit" (= "42" (shown g [0 0])))
+    (check (str "edit events " @seen)
+           (= [{:type :edit-start :cell [0 0]} {:type :edit-end :cell [0 0]}
+               {:type :cell-edit :cell [0 0] :value "=1 + 1"}]
+              @seen))
+    (reset! seen [])
+    (check "cancel" (= "=formula" (edit g [0 0] "ignored" false)))
+    (check "cell shows :cells text after cancel" (= "42" (shown g [0 0])))
+    (check "cancel fires no cell-edit" (= [:edit-start :edit-end] (mapv :type @seen)))
+    (check "edit-text! outside edit-start throws"
+           (try (wx/edit-text! "x") false (catch cpp/jank.runtime.object_ref _ true)))
+    (wx/destroy! frame)))
+
+(defn- mounted []
+  (let [state (atom {[0 0] "a"})
+        frame (wx/Frame {})
+        app (ui/mount! frame (fn [] [wx/Grid {:size [26 100] :cells @state}]) {:watch []})
+        g (ui/root app)
+        w (writes)]
+    (swap! state assoc [5 50] "b")
+    (#'ui/refresh! app)
+    (check "mounted writes only the new cell" (and (= 1 (- (writes) w)) (= "b" (shown g [5 50]))))
+    (ui/unmount! app)
+    (wx/destroy! frame)))
+
+(defn -main [& _]
+  (wx/run! (fn [] (wx/later! (fn [] (try (writes-only-changes) (editing) (mounted)
+                                         (catch cpp/jank.runtime.object_ref e
+                                           (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                                         (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: grid")))

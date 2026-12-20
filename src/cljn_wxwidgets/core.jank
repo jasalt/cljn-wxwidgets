@@ -43,6 +43,32 @@
 
 (defn- key-name [code] (clojure.core/get named-keys code code))
 
+(defn- grid-event [value]
+  (let [[c r text] (clojure.string/split value #" " 3)]
+    (cond-> {:cell [(parse-long c) (parse-long r)]} text (assoc :value text))))
+
+(defn- write-cell! [id [c r] text]
+  (cpp/cljnwx.grid_cell (cpp/cast cpp/long id) (cpp/cast cpp/int c) (cpp/cast cpp/int r)
+                        (cpp/cast cpp/std.string text)))
+
+(defn- cell-text [id [c r]]
+  (cpp/cljnwx.grid_text (cpp/cast cpp/long id) (cpp/cast cpp/int c) (cpp/cast cpp/int r)))
+
+(defn- restore-cell! [id cell]
+  (when (cpp/cljnwx.alive (cpp/cast cpp/long id))
+    (let [shown (clojure.core/get (get-in @widgets [id :cells]) cell "")]
+      (when-not (= shown (cell-text id cell)) (write-cell! id cell shown)))))
+
+(defn edit-text!
+  "Put text in the editor that is opening. Valid only while an :edit-start
+   handler runs; the cell shows its :cells text again when editing ends."
+  [text]
+  (let [{:keys [type source cell]} (:event *delivery*)]
+    (when-not (and (cpp/cljnwx.main_thread) (= :edit-start type))
+      (throw (ex-info "edit-text! requires an active :edit-start delivery" {})))
+    (write-cell! source cell (str text))
+    nil))
+
 (defn veto! [event]
   (when-not (and (cpp/cljnwx.main_thread) (= :close (:type event))
                  (identical? event (:event *delivery*)))
@@ -69,12 +95,15 @@
           e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
                                           (#{:select :change} type) (assoc :value (parse-long value))
                                           (#{:mouse-down :mouse-up :motion :leave} type) (merge (mouse value))
-                                          (= type :key-down) (assoc :key (key-name (parse-long value))))
+                                          (= type :key-down) (assoc :key (key-name (parse-long value)))
+                                          (#{:edit-start :edit-end :cell-edit} type) (merge (grid-event value)))
           veto (atom false)]
       (when-let [handler (get-in @handlers [id type])]
         (binding [*delivery* {:event e :veto veto}]
           (let [[status v] (guarded (handler e))]
             (when (= :error status) (report! v {:phase :handler :event e})))))
+      ;; Edit text is transient: the cell shows its :cells text again.
+      (when (#{:edit-end :cell-edit} type) (restore-cell! id (:cell e)))
       ;; A one-shot timer has fired: release it.
       (when (and (= type :tick) (contains? @timer-owners id)
                  (not (cpp/cljnwx.timer_running (cpp/cast cpp/long id))))
@@ -137,6 +166,9 @@
                :motion (cpp/cljnwx.bind_motion n)
                :leave (cpp/cljnwx.bind_leave n)
                :key-down (cpp/cljnwx.bind_key_down n)
+               :edit-start (cpp/cljnwx.bind_edit_start n)
+               :edit-end (cpp/cljnwx.bind_edit_end n)
+               :cell-edit (cpp/cljnwx.bind_cell_edit n)
                (throw (ex-info "Unknown event" {:event event}))))
            (swap! widgets assoc-in [id :bound event] true))
          (swap! handlers assoc-in [id event] f)
@@ -273,6 +305,7 @@
                     (:Choice :ListBox) (#{:items :selection} k)
                     :Gauge (#{:range :value} k)
                     :Slider (#{:min :max :value} k)
+                    :Grid (#{:size :cells :col-labels :row-labels} k)
                     false))
       (throw (ex-info "Unsupported widget property" {:id id :type t :key k})))
     t))
@@ -283,7 +316,8 @@
   {:enabled true :min-size [-1 -1] :invalid false :read-only false :title "" :label ""
    :value "" :items [] :selection -1
    :Gauge {:value 0 :range 100}
-   :Slider {:value 0 :min 0 :max 100}})
+   :Slider {:value 0 :min 0 :max 100}
+   :Grid {:size [0 0] :cells {} :col-labels [] :row-labels []}})
 
 (defn default [id k]
   (let [t (:type (info id))]
@@ -291,7 +325,7 @@
 
 (def ranges
   "Properties that bound :value or :selection, written before them."
-  [:items :range :min :max])
+  [:items :range :min :max :size])
 
 (defn- ordered
   "[k v] pairs of opts with range properties first."
@@ -324,6 +358,9 @@
              :invalid (boolean (get-in @widgets [id :invalid]))
              :selection (cpp/cljnwx.selected_item n)
              :items (get-in @widgets [id :items] [])
+             :size [(cpp/cljnwx.grid_cols n) (cpp/cljnwx.grid_rows n)]
+             :cells (get-in @widgets [id :cells] {})
+             (:col-labels :row-labels) (get-in @widgets [id k] [])
              :read-only (not (cpp/.IsEditable (cpp/cast (:* cpp/wxTextCtrl) w))))))))
 
 (def ^:private int-max 2147483647)
@@ -364,7 +401,34 @@
                           (doseq [item v]
                             (cpp/cljnwx.append_item n (cpp/cast cpp/std.string item)))
                           (swap! widgets assoc-in [id :items] (vec v)))
-               :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v))))))
+               :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v)))
+               ;; [columns rows]; cells outside the new size are dropped.
+               :size (let [[cols rows] v]
+                       (cpp/cljnwx.grid_size n (int-in! k rows 0 int-max) (int-in! k cols 0 int-max))
+                       (swap! widgets update-in [id :cells]
+                              #(into {} (filter (fn [[[c r] _]] (and (< c cols) (< r rows)))) %)))
+               ;; Labels default to wx's A, B, ... and 1, 2, ...
+               :col-labels (let [cols (cpp/cljnwx.grid_cols n)]
+                             (when (> (count v) cols) (throw (ex-info "More labels than columns" {k v})))
+                             (doseq [[c label] (map-indexed vector v)]
+                               (cpp/cljnwx.grid_col_label n (cpp/cast cpp/int c) (cpp/cast cpp/std.string (str label))))
+                             (swap! widgets assoc-in [id k] (vec v)))
+               :row-labels (let [rows (cpp/cljnwx.grid_rows n)]
+                             (when (> (count v) rows) (throw (ex-info "More labels than rows" {k v})))
+                             (doseq [[r label] (map-indexed vector v)]
+                               (cpp/cljnwx.grid_row_label n (cpp/cast cpp/int r) (cpp/cast cpp/std.string (str label))))
+                             (swap! widgets assoc-in [id k] (vec v)))
+               ;; {[col row] text}: only cells whose text changed are written.
+               :cells (let [[cols rows] (get id :size)
+                            old (get id :cells)]
+                        (doseq [[[c r :as cell] text] v]
+                          (when-not (and (integer? c) (integer? r) (< -1 c cols) (< -1 r rows) (string? text))
+                            (throw (ex-info "Cell out of range or not text" {:cell cell :text text :size [cols rows]}))))
+                        (doseq [cell (keys old) :when (not (contains? v cell))]
+                          (write-cell! id cell ""))
+                        (doseq [[cell text] v :when (not= text (clojure.core/get old cell))]
+                          (write-cell! id cell text))
+                        (swap! widgets assoc-in [id :cells] v)))))
          id)))
 
 (defn- register! [id t parent opts]
@@ -400,6 +464,13 @@
            (cpp/cljnwx.menu_item (cpp/cast cpp/std.string item)))
          (let [chosen (cpp/cljnwx.popup_menu (cpp/cast cpp/long id) (cpp/cast cpp/int x) (cpp/cast cpp/int y))]
            (when-not (neg? chosen) chosen)))))
+
+(defwidget Grid "Create a spreadsheet grid. :size [columns rows]; :cells {[col row] text}
+   is what the cells show. Editing fires :edit-start (call edit-text! to
+   edit something other than the shown text), :edit-end, and :cell-edit
+   with the committed :value. Afterwards each cell shows its :cells text
+   again until :cells changes." [opts parent]
+  (register! (cpp/cljnwx.grid (cpp/cast cpp/long (live! parent))) :Grid parent opts))
 
 (defwidget Canvas "Create a Panel to draw on: handle :paint with paint!, plus mouse and
    key events. It takes keyboard focus when clicked." [opts parent]

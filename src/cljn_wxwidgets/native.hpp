@@ -3,6 +3,7 @@
 #include <wx/wx.h>
 #include <wx/weakref.h>
 #include <wx/dcbuffer.h>
+#include <wx/grid.h>
 #include <cmath>
 #include <vector>
 #include <jank/runtime/context.hpp>
@@ -112,6 +113,38 @@ namespace cljnwx {
     p->Bind(wxEVT_RIGHT_DOWN, [p](wxMouseEvent &e) { p->SetFocus(); e.Skip(); });
     return id;
   }
+  // Grids: a plain wxGrid storing strings. Writes are counted so tests can
+  // check that only changed cells are rewritten.
+  inline long grid(long parent) {
+    auto *g = new wxGrid(at(parent), wxID_ANY);
+    g->CreateGrid(0, 0);
+    return put(g);
+  }
+  inline wxGrid *grid_at(long id) { return static_cast<wxGrid *>(at(id)); }
+  inline long &grid_writes() {
+    static long n = 0;
+    return n;
+  }
+  inline void grid_size(long id, int rows, int cols) {
+    auto *g = grid_at(id);
+    if (g->GetNumberRows() < rows) g->AppendRows(rows - g->GetNumberRows());
+    else if (g->GetNumberRows() > rows) g->DeleteRows(rows, g->GetNumberRows() - rows);
+    if (g->GetNumberCols() < cols) g->AppendCols(cols - g->GetNumberCols());
+    else if (g->GetNumberCols() > cols) g->DeleteCols(cols, g->GetNumberCols() - cols);
+  }
+  inline int grid_rows(long id) { return grid_at(id)->GetNumberRows(); }
+  inline int grid_cols(long id) { return grid_at(id)->GetNumberCols(); }
+  inline void grid_cell(long id, int col, int row, std::string const &s) {
+    ++grid_writes();
+    grid_at(id)->SetCellValue(row, col, text(s));
+  }
+  inline std::string grid_text(long id, int col, int row) {
+    return utf8(grid_at(id)->GetCellValue(row, col));
+  }
+  inline void grid_col_label(long id, int col, std::string const &s) { grid_at(id)->SetColLabelValue(col, text(s)); }
+  inline void grid_row_label(long id, int row, std::string const &s) { grid_at(id)->SetRowLabelValue(row, text(s)); }
+  inline std::string grid_col_label_of(long id, int col) { return utf8(grid_at(id)->GetColLabelValue(col)); }
+  inline std::string grid_row_label_of(long id, int row) { return utf8(grid_at(id)->GetRowLabelValue(row)); }
   inline void min_size(long id, int w, int h) { at(id)->SetMinSize(wxSize(w, h)); }
   inline std::string min_size_of(long id) {
     auto s = at(id)->GetMinSize();
@@ -321,6 +354,29 @@ namespace cljnwx {
   inline void bind_key_down(long id) {
     at(id)->Bind(wxEVT_KEY_DOWN, [id](wxKeyEvent &e) {
       dispatch(id, "key-down", wxString::Format("%d", e.GetKeyCode()));
+      e.Skip();
+    });
+  }
+
+  inline wxString cell_value(wxGridEvent const &e) { return wxString::Format("%d %d", e.GetCol(), e.GetRow()); }
+  // edit-start runs before the editor reads the cell, so a handler can put
+  // the text to edit (a formula) there. cell-edit carries the committed text.
+  inline void bind_edit_start(long id) {
+    grid_at(id)->Bind(wxEVT_GRID_EDITOR_SHOWN, [id](wxGridEvent &e) {
+      dispatch(id, "edit-start", cell_value(e));
+      e.Skip();
+    });
+  }
+  inline void bind_edit_end(long id) {
+    grid_at(id)->Bind(wxEVT_GRID_EDITOR_HIDDEN, [id](wxGridEvent &e) {
+      dispatch(id, "edit-end", cell_value(e));
+      e.Skip();
+    });
+  }
+  inline void bind_cell_edit(long id) {
+    grid_at(id)->Bind(wxEVT_GRID_CELL_CHANGED, [id](wxGridEvent &e) {
+      auto *g = grid_at(id);
+      dispatch(id, "cell-edit", cell_value(e) + " " + g->GetCellValue(e.GetRow(), e.GetCol()));
       e.Skip();
     });
   }

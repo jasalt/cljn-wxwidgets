@@ -11,7 +11,7 @@ fi
 
 # wx-config emits separate lines for compiler and linker flags. jank takes
 # separate arguments for -I, -D and -L and doesn't accept -pthread.
-wx_output=$("$WX_CONFIG" --cxxflags --libs core,base)
+wx_output=$("$WX_CONFIG" --cxxflags --libs adv,core,base)
 read -r -a wx_words <<< "${wx_output//$'\n'/ }"
 flags=(-I src -I test --module-path src:examples:examples/7guis:test)
 for word in "${wx_words[@]}"; do

@@ -109,6 +109,28 @@ namespace wxtest {
   }
   inline int key_escape() { return WXK_ESCAPE; }
 
+  // A user editing cell (col, row) of a grid: open the editor, return the
+  // text it shows, then commit typed (or cancel when commit is false).
+  inline std::string grid_edit(long id, int col, int row, std::string const &typed, bool commit) {
+    auto *g = cljnwx::grid_at(id);
+    g->SetGridCursor(row, col);
+    g->EnableCellEditControl();
+    auto *ed = g->GetCellEditor(row, col);
+    auto *t = static_cast<wxTextCtrl *>(ed->GetControl());
+    std::string shown = cljnwx::utf8(t->GetValue());
+    ed->DecRef();
+    if (commit) {
+      t->SetValue(cljnwx::text(typed));
+      g->DisableCellEditControl();
+    } else {
+      g->HideCellEditControl();
+      g->DisableCellEditControl();
+    }
+    return shown;
+  }
+  inline long grid_writes() { return cljnwx::grid_writes(); }
+  inline void scroll_grid(long id, int col, int row) { cljnwx::grid_at(id)->MakeCellVisible(row, col); }
+
   // A user click on row index of a ListBox (-1: none), as wx reports it.
   inline void pick(long id, int index) {
     auto *l = static_cast<wxListBox *>(cljnwx::at(id));
