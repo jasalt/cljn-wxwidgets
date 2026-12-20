@@ -1,0 +1,91 @@
+(ns cljn-wxwidgets.dialog
+  "A modeless Dialog with a Slider opens and closes from both APIs, and
+   calls from other threads (the REPL) still reach the wx thread while it
+   is open."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "dialog check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- pump [ms] (cpp/wxtest.pump (cpp/cast cpp/long ms)))
+(defn- await-off-thread
+  "Run f on another thread and pump the wx loop until it returns, as a REPL
+   call does while the GUI keeps running."
+  [f]
+  (let [result (promise)]
+    (future (deliver result (try [:ok (f)] (catch cpp/jank.runtime.object_ref e [:error e]))))
+    (loop [i 0]
+      (cond (realized? result) (let [[s v] @result] (if (= :ok s) v (throw v)))
+            (< i 250) (do (pump 20) (recur (inc i)))
+            :else :hung))))
+
+(defn- shown? [id] (boolean (cpp/.IsShown (cpp/cljnwx.at (n id)))))
+
+(defn- handles []
+  (let [frame (wx/Frame {:title "owner"})
+        dialog (wx/Dialog {:title "Adjust diameter"} frame)
+        slider (wx/Slider {:min 4 :max 200 :value 30} dialog)
+        values (atom [])
+        closed (atom 0)]
+    (wx/layout! dialog (wx/VBox {:padding 10} (wx/StaticText {:label "Diameter"} dialog) slider))
+    (wx/on! slider :change #(swap! values conj (:value %)))
+    (wx/on! dialog :destroy (fn [_] (swap! closed inc)))
+    (wx/show! frame)
+    (wx/show! dialog)
+    (check "dialog shown" (shown? dialog))
+    (check "dialog owned by frame" (= frame (:parent (wx/info dialog))))
+    (check "dialog title" (= "Adjust diameter" (wx/get dialog :title)))
+    ;; The loop keeps running: another thread's gui call completes.
+    (check "REPL thread reaches wx while open"
+           (= 30 (await-off-thread #(wx/get slider :value))))
+    (cpp/wxtest.slide (n slider) (cpp/cast cpp/int 50))
+    (cpp/wxtest.slide (n slider) (cpp/cast cpp/int 60))
+    (check "slider events" (= [50 60] @values))
+    ;; A veto keeps it open; otherwise closing destroys it.
+    (wx/on! dialog :close (fn [e] (wx/veto! e)))
+    (check "close vetoed" (not (cpp/wxtest.close (n dialog))))
+    (check "still alive after veto" (wx/alive? dialog))
+    (wx/off! dialog :close)
+    (cpp/wxtest.close (n dialog))
+    (pump 100)
+    (check "closed dialog destroyed" (and (not (wx/alive? dialog)) (= 1 @closed)))
+    (check "owner survives" (wx/alive? frame))
+    (wx/destroy! frame)))
+
+(defn- mounted []
+  (let [state (atom {:open true :d 30})
+        frame (wx/Frame {})
+        app (ui/mount! frame
+                       (fn [] (when-let [_ (:open @state)]
+                                [wx/Dialog {:title (str "d=" (:d @state))}
+                                 [wx/Slider {:min 4 :max 200 :value (:d @state)
+                                             :on {:change #(swap! state assoc :d (:value %))}}]]))
+                       {:watch []})
+        dialog (ui/root app)
+        [slider] (wx/children dialog)]
+    (wx/show! dialog)
+    (check "mounted dialog parent" (= frame (:parent (wx/info dialog))))
+    (cpp/wxtest.slide (n slider) (cpp/cast cpp/int 77))
+    (#'ui/refresh! app)
+    (check "mounted dialog follows state" (= "d=77" (wx/get dialog :title)))
+    ;; Closing by the user unmounts it.
+    (cpp/wxtest.close (n dialog))
+    (pump 100)
+    (check "mounted dialog closed" (and (not (wx/alive? dialog)) (nil? (ui/root app))))
+    (wx/destroy! frame)))
+
+(defn -main [& _]
+  (wx/run! (fn [] (wx/later! (fn [] (try (handles) (mounted)
+                                         (catch cpp/jank.runtime.object_ref e
+                                           (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                                         (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: dialog")))

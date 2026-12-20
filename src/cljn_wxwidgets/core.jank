@@ -267,7 +267,7 @@
   (let [t (:type (info id))]
     (when-not (or (#{:enabled :min-size} k)
                   (case t
-                    :Frame (= k :title)
+                    (:Frame :Dialog) (= k :title)
                     (:Button :StaticText) (= k :label)
                     :TextCtrl (#{:value :read-only :invalid} k)
                     (:Choice :ListBox) (#{:items :selection} k)
@@ -312,7 +312,7 @@
            (case k
              :enabled (boolean (cpp/.IsThisEnabled w))
              :min-size (mapv parse-long (clojure.string/split (cpp/cljnwx.min_size_of n) #" "))
-             :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxFrame) w)))
+             :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxTopLevelWindow) w)))
              :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
              :value (case t
                       :Gauge (cpp/.GetValue (cpp/cast (:* cpp/wxGauge) w))
@@ -342,7 +342,7 @@
                ;; -1 leaves a dimension to the widget's best size.
                :min-size (let [[mw mh] v]
                            (cpp/cljnwx.min_size n (int-in! k mw -1 int-max) (int-in! k mh -1 int-max)))
-               :title (cpp/.SetTitle (cpp/cast (:* cpp/wxFrame) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :title (cpp/.SetTitle (cpp/cast (:* cpp/wxTopLevelWindow) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :value (case t
                         :Gauge (cpp/.SetValue (cpp/cast (:* cpp/wxGauge) w) (int-in! k v 0 (get id :range)))
@@ -382,6 +382,24 @@
 
 (defwidget Panel "Create a child container." [opts parent]
   (register! (cpp/cljnwx.panel (cpp/cast cpp/long (live! parent))) :Panel parent opts))
+
+(defwidget Dialog "Create a modeless dialog owned by parent and return its handle. Show it
+   with show!. Closing it destroys it, unless a :close handler vetoes. The
+   event loop keeps running while it is open, so REPL calls still work."
+  [opts parent]
+  (register! (cpp/cljnwx.dialog (cpp/cast cpp/long (live! parent))) :Dialog parent opts))
+
+(defn popup-menu!
+  "Show a popup menu of item labels at (x, y) in window id and return the
+   chosen index, or nil when dismissed. Blocks until the menu closes, with
+   wx processing events meanwhile; call it from an event handler."
+  [id x y items]
+  (gui (fn []
+         (live! id)
+         (doseq [item items]
+           (cpp/cljnwx.menu_item (cpp/cast cpp/std.string item)))
+         (let [chosen (cpp/cljnwx.popup_menu (cpp/cast cpp/long id) (cpp/cast cpp/int x) (cpp/cast cpp/int y))]
+           (when-not (neg? chosen) chosen)))))
 
 (defwidget Canvas "Create a Panel to draw on: handle :paint with paint!, plus mouse and
    key events. It takes keyboard focus when clicked." [opts parent]

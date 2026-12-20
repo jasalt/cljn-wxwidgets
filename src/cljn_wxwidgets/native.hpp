@@ -81,6 +81,28 @@ namespace cljnwx {
     return put(new wxSlider(at(parent), wxID_ANY, 0, 0, 100));
   }
   inline long panel(long parent) { return put(new wxPanel(at(parent))); }
+  // Modeless. Closing destroys it, as for a frame; wx's default would only
+  // hide it. Handlers bound later (:close) run first and can veto.
+  inline long dialog(long parent) {
+    auto *d = new wxDialog(at(parent), wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
+                           wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    d->Bind(wxEVT_CLOSE_WINDOW, [d](wxCloseEvent &) { d->Destroy(); });
+    return put(d);
+  }
+  // A popup menu at (x, y) in window id. wx runs its own loop until the
+  // menu closes; returns the chosen index or -1.
+  inline std::vector<std::string> &menu_items() {
+    static std::vector<std::string> items;
+    return items;
+  }
+  inline void menu_item(std::string const &s) { menu_items().push_back(s); }
+  inline int popup_menu(long id, int x, int y) {
+    wxMenu menu;
+    for (size_t i = 0; i < menu_items().size(); ++i) menu.Append(static_cast<int>(i) + 1, text(menu_items()[i]));
+    menu_items().clear();
+    int chosen = at(id)->GetPopupMenuSelectionFromUser(menu, x, y);
+    return chosen == wxID_NONE ? -1 : chosen - 1;
+  }
   // A drawing surface: takes focus on click and receives every key.
   inline long canvas(long parent) {
     auto *p = new wxPanel(at(parent), wxID_ANY, wxDefaultPosition, wxDefaultSize,

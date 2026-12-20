@@ -99,6 +99,7 @@ Widgets, their properties (`wx/get`, `wx/set!`, view options) and events:
 | Widget | Properties | Events |
 |---|---|---|
 | `Frame` | `:title` | `:close` (vetoable) |
+| `Dialog` (modeless, owned by a parent) | `:title` | `:close` (vetoable); closing destroys it |
 | `Panel` | | |
 | `StaticText`, `Button` | `:label` | `:click` (Button) |
 | `TextCtrl` | `:value`, `:read-only`, `:invalid` | `:edit` with the text |
@@ -110,6 +111,8 @@ Widgets, their properties (`wx/get`, `wx/set!`, view options) and events:
 Every widget has `:enabled` and `:min-size [w h]` (-1 leaves a dimension to wx), and every widget fires `:destroy`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
 
 A `:paint` handler draws with `(wx/paint! commands)`: `[:background "#rrggbb"]` and `[:polyline "#rrggbb" width [[x y] ...]]`. The whole list is checked before anything is drawn. The drawing surface exists only while the handler runs, so `paint!` anywhere else throws. `(wx/repaint! id)` schedules a paint. Mouse and key handlers run before wx's default handling, which still happens; a `Canvas` takes keyboard focus when clicked.
+
+Dialogs are modeless: the event loop keeps running while one is open, so handlers, timers and REPL calls still reach the wx thread. A modal dialog would run a nested loop and block the handler that opened it. To get modal behavior, disable the owner while the dialog is open. `(wx/popup-menu! id x y labels)` shows a context menu and returns the chosen index, or nil. It blocks until the menu closes, so call it from a mouse handler.
 
 Use one style per widget, not both. `wx/on!` replaces the previous handler for that event. In a view, a changed `:on` function replaces the old one and a removed entry unsubscribes.
 
