@@ -17,7 +17,12 @@
 (defn- i [v] (cpp/cast cpp/int v))
 (defn- writes [] (cpp/wxtest.grid_writes))
 (defn- shown [g [c r]] (cpp/cljnwx.grid_text (n g) (i c) (i r)))
-(defn- edit [g [c r] typed commit?] (cpp/wxtest.grid_edit (n g) (i c) (i r) typed (cpp/cast cpp/bool commit?)))
+(defn- edit
+  "Edit as a user would, then let queued work (the restore) run."
+  [g [c r] typed commit?]
+  (let [shown (cpp/wxtest.grid_edit (n g) (i c) (i r) typed (cpp/cast cpp/bool commit?))]
+    (cpp/wxtest.pump (cpp/cast cpp/long 50))
+    shown))
 
 (defn- writes-only-changes []
   (let [frame (wx/Frame {})
@@ -52,7 +57,9 @@
     (wx/on! g :edit-start (fn [{:keys [cell] :as e}] (swap! seen conj (dissoc e :source)) (wx/edit-text! "=formula")))
     (wx/on! g :edit-end (fn [e] (swap! seen conj (dissoc e :source))))
     (wx/on! g :cell-edit (fn [e] (swap! seen conj (dissoc e :source))))
-    (check "editor shows edit-text" (= "=formula" (edit g [0 0] "=1 + 1" true)))
+    (let [w (writes)]
+      (check "editor shows edit-text" (= "=formula" (edit g [0 0] "=1 + 1" true)))
+      (check "editor text is not a counted write" (= w (writes))))
     (check "cell shows :cells text after commit" (= "42" (shown g [0 0])))
     (check (str "edit events " @seen)
            (= [{:type :edit-start :cell [0 0]} {:type :edit-end :cell [0 0]}

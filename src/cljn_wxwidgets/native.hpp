@@ -138,6 +138,10 @@ namespace cljnwx {
     ++grid_writes();
     grid_at(id)->SetCellValue(row, col, text(s));
   }
+  // Editor text and its undoing: not a change to what the grid shows.
+  inline void grid_editor_cell(long id, int col, int row, std::string const &s) {
+    grid_at(id)->SetCellValue(row, col, text(s));
+  }
   inline std::string grid_text(long id, int col, int row) {
     return utf8(grid_at(id)->GetCellValue(row, col));
   }

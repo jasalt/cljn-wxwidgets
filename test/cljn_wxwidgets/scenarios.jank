@@ -14,7 +14,9 @@
             [handles.crud :as hcr]
             [mounted.crud :as mcr]
             [handles.circles :as hci]
-            [mounted.circles :as mci])
+            [mounted.circles :as mci]
+            [handles.cells :as hce]
+            [mounted.cells :as mce])
   (:include "cljn_wxwidgets/events.hpp"))
 
 (def failures (atom []))
@@ -315,6 +317,63 @@
                            (wx/destroy! frame)
                            (k))))))))))))))))))
 
+;; Cells: a formula chain, editing its source, a malformed formula, a
+;; cycle introduced and repaired, scrolling away and back. Checks formula
+;; vs display text and the native writes each edit costs.
+(defn- cells-scenario [style frame k]
+  (let [{[grid] :Grid} (widgets frame)
+        shown (fn [[c r]] (cpp/cljnwx.grid_text (n grid) (cpp/cast cpp/int c) (cpp/cast cpp/int r)))
+        writes #(cpp/wxtest.grid_writes)
+        ;; wx may finish closing the editor from its queue; pump it.
+        user-edit (fn [[c r] text commit?]
+                    (let [s (cpp/wxtest.grid_edit (n grid) (cpp/cast cpp/int c) (cpp/cast cpp/int r) text (cpp/cast cpp/bool commit?))]
+                      (cpp/wxtest.pump (cpp/cast cpp/long 50))
+                      s))
+        edit! (fn [cell text] (user-edit cell text true))
+        cancel! (fn [cell] (user-edit cell "" false))
+        ;; Each step: [edit-or-nil check-fn]; checks run once refreshes settle.
+        w (atom 0)
+        step (fn [action check-fn]
+               (fn [next]
+                 (reset! w (writes))
+                 (when action (action))
+                 (settle (fn [] (check-fn (- (writes) @w)) (next)))))
+        steps
+        [(step nil (fn [_] (check [style :cells :initial]
+                                  (= ["Price" "2.5" "10" "Total" "40"] (mapv shown [[0 0] [0 1] [0 2] [2 0] [2 3]])))))
+         ;; The editor shows the formula; cancelling leaves the value shown.
+         (step #(check [style :cells :formula-in-editor] (= "=sum(C1:C2)" (cancel! [2 3])))
+               (fn [dw] (check [style :cells :value-after-cancel] (and (= "40" (shown [2 3])) (zero? dw)))))
+         ;; Editing a source updates the chain: A1, C1, C3 written, nothing else.
+         (step #(edit! [0 1] "5")
+               (fn [dw] (check [style :cells :chain [dw (mapv shown [[0 1] [2 1] [2 3]])]]
+                               (and (= ["5" "20" "50"] (mapv shown [[0 1] [2 1] [2 3]])) (= 3 dw)))))
+         (step #(do (edit! [3 0] "=mul(A0, 2)") (edit! [0 0] "1")) (fn [_]))
+         (step #(edit! [3 1] "=add(D0, 1)") (fn [_] (check [style :cells :d1] (= "3" (shown [3 1])))))
+         (step #(edit! [0 0] "3")
+               (fn [dw] (check [style :cells :propagate [dw (mapv shown [[0 0] [3 0] [3 1]])]]
+                               (and (= ["3" "6" "7"] (mapv shown [[0 0] [3 0] [3 1]])) (= 3 dw)))))
+         ;; Malformed formulas show errors that propagate.
+         (step #(edit! [3 0] "=add(A0,")
+               (fn [_] (check [style :cells :error (mapv shown [[3 0] [3 1]])]
+                              (and (re-find #"^#" (shown [3 0])) (re-find #"^#" (shown [3 1]))))))
+         ;; A cycle, then its repair.
+         (step #(edit! [3 0] "=D1")
+               (fn [_] (check [style :cells :cycle (mapv shown [[3 0] [3 1]])] (= "#cycle" (shown [3 0])))))
+         (step #(edit! [3 0] "=mul(A0, 2)")
+               (fn [_] (check [style :cells :repaired (mapv shown [[3 0] [3 1]])] (= ["6" "7"] (mapv shown [[3 0] [3 1]])))))
+         ;; Scroll away and back: no writes, same text.
+         (step #(do (cpp/wxtest.scroll_grid (n grid) (cpp/cast cpp/int 25) (cpp/cast cpp/int 99))
+                    (cpp/wxtest.pump (cpp/cast cpp/long 50))
+                    (cpp/wxtest.scroll_grid (n grid) (cpp/cast cpp/int 0) (cpp/cast cpp/int 0)))
+               (fn [dw] (check [style :cells :scroll] (and (zero? dw) (= ["6" "7" "50"] (mapv shown [[3 0] [3 1] [2 3]]))))))
+         ;; A far cell, then clearing a referenced one.
+         (step #(edit! [25 99] "=add(C3, 1)") (fn [_] (check [style :cells :far] (= "51" (shown [25 99])))))
+         (step #(edit! [0 0] "")
+               (fn [_] (check [style :cells :cleared (mapv shown [[0 0] [3 0]])]
+                              (and (= "" (shown [0 0])) (= "0" (shown [3 0]))))))]]
+    ((reduce (fn [next s] #(s next)) (fn [] (wx/destroy! frame) (k)) (reverse steps)))))
+
 (defn- run-all [done]
   (let [steps [#(counter :handles (hc/open!) hc/n %)
                #(counter :mounted (mc/open!) mc/n %)
@@ -327,7 +386,9 @@
                #(crud :handles (hcr/open!) %)
                #(crud :mounted (mcr/open!) %)
                #(circles :handles (hci/open!) %)
-               #(circles :mounted (mci/open!) %)]]
+               #(circles :mounted (mci/open!) %)
+               #(cells-scenario :handles (hce/open!) %)
+               #(cells-scenario :mounted (mce/open!) %)]]
     ((reduce (fn [k step] #(step k)) done (reverse steps)))))
 
 (defn -main [& _]

@@ -1,0 +1,27 @@
+(ns mounted.cells
+  "Cells, mounted: the view derives the grid's :cells from the sheet atom.
+   Each render compares 2600 cells' text, and the Grid writes only those
+   that changed."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.cells :as cells]
+            [handles.cells :refer [shown-cells]]))
+
+(def ^:private col-labels (mapv cells/col-name (range cells/columns)))
+(def ^:private row-labels (mapv str (range cells/rows)))
+
+(defn view [sheet edit]
+  [wx/Frame {:title "Cells"}
+   [wx/Grid {:size [cells/columns cells/rows] :col-labels col-labels :row-labels row-labels
+             :min-size [640 420] :cells (shown-cells @sheet)
+             :on {:edit-start (fn [{:keys [cell]}] (wx/edit-text! (cells/formula @sheet cell)))
+                  :cell-edit (fn [{:keys [cell value]}] (swap! sheet #(:sheet (edit % cell value))))}}]])
+
+(defn open-with! [edit]
+  (let [sheet (atom (cells/load-cells cells/empty-sheet cells/example))
+        app (ui/mount! nil #(view sheet edit) {:watch [sheet]})]
+    (wx/show! (ui/root app))))
+
+(defn open! [] (open-with! cells/edit))
+
+(defn -main [& _] (wx/run! open!))

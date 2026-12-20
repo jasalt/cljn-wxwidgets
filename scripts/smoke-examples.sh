@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GDK_BACKEND=x11 CLJN_WX_SMOKE=1
-examples=(hello counter temperature flight timer crud circles mounted-counter mounted-temperature mounted-flight mounted-timer mounted-crud mounted-circles)
+examples=(hello counter temperature flight timer crud circles cells mounted-counter mounted-temperature mounted-flight mounted-timer mounted-crud mounted-circles mounted-cells)
 for name in "${@:-${examples[@]}}"; do
   ./run "$name" --build-only
   output=$(timeout "${WX_TEST_TIMEOUT:-60}" xvfb-run -a "target/$name" 2>&1) || {

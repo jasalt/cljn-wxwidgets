@@ -43,6 +43,8 @@
 
 (defn- key-name [code] (clojure.core/get named-keys code code))
 
+(declare later!)
+
 (defn- grid-event [value]
   (let [[c r text] (clojure.string/split value #" " 3)]
     (cond-> {:cell [(parse-long c) (parse-long r)]} text (assoc :value text))))
@@ -54,10 +56,14 @@
 (defn- cell-text [id [c r]]
   (cpp/cljnwx.grid_text (cpp/cast cpp/long id) (cpp/cast cpp/int c) (cpp/cast cpp/int r)))
 
+(defn- editor-cell! [id [c r] text]
+  (cpp/cljnwx.grid_editor_cell (cpp/cast cpp/long id) (cpp/cast cpp/int c) (cpp/cast cpp/int r)
+                               (cpp/cast cpp/std.string text)))
+
 (defn- restore-cell! [id cell]
   (when (cpp/cljnwx.alive (cpp/cast cpp/long id))
     (let [shown (clojure.core/get (get-in @widgets [id :cells]) cell "")]
-      (when-not (= shown (cell-text id cell)) (write-cell! id cell shown)))))
+      (when-not (= shown (cell-text id cell)) (editor-cell! id cell shown)))))
 
 (defn edit-text!
   "Put text in the editor that is opening. Valid only while an :edit-start
@@ -66,7 +72,7 @@
   (let [{:keys [type source cell]} (:event *delivery*)]
     (when-not (and (cpp/cljnwx.main_thread) (= :edit-start type))
       (throw (ex-info "edit-text! requires an active :edit-start delivery" {})))
-    (write-cell! source cell (str text))
+    (editor-cell! source cell (str text))
     nil))
 
 (defn veto! [event]
@@ -103,7 +109,8 @@
           (let [[status v] (guarded (handler e))]
             (when (= :error status) (report! v {:phase :handler :event e})))))
       ;; Edit text is transient: the cell shows its :cells text again.
-      (when (#{:edit-end :cell-edit} type) (restore-cell! id (:cell e)))
+;; Deferred past refreshes the handler queued, which may change :cells.
+      (when (#{:edit-end :cell-edit} type) (later! #(restore-cell! id (:cell e))))
       ;; A one-shot timer has fired: release it.
       (when (and (= type :tick) (contains? @timer-owners id)
                  (not (cpp/cljnwx.timer_running (cpp/cast cpp/long id))))
@@ -470,7 +477,11 @@
    edit something other than the shown text), :edit-end, and :cell-edit
    with the committed :value. Afterwards each cell shows its :cells text
    again until :cells changes." [opts parent]
-  (register! (cpp/cljnwx.grid (cpp/cast cpp/long (live! parent))) :Grid parent opts))
+  (let [id (register! (cpp/cljnwx.grid (cpp/cast cpp/long (live! parent))) :Grid parent (dissoc opts :on))]
+    ;; Always bound: the restore after a cancelled edit runs from it.
+    (on! id :edit-end (constantly nil))
+    (doseq [[event f] (:on opts)] (on! id event f))
+    id))
 
 (defwidget Canvas "Create a Panel to draw on: handle :paint with paint!, plus mouse and
    key events. It takes keyboard focus when clicked." [opts parent]

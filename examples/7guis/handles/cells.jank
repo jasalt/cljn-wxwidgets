@@ -1,0 +1,35 @@
+(ns handles.cells
+  "Cells, imperative: a Grid shows display values; the sheet (formulas,
+   values, dependencies) is a domain.cells atom. Opening a cell's editor
+   shows its formula; committing runs domain.cells/edit, and only the
+   cells whose value changed are written back."
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.cells :as cells]))
+
+(defn shown-cells
+  "{cell display-text} for every cell with a value."
+  [sheet]
+  (into {} (for [[cell v] (:values sheet) :let [s (cells/display v)] :when (not= "" s)] [cell s])))
+
+(defn open-with!
+  "edit: domain.cells/edit or edit-ordered."
+  [edit]
+  (let [sheet (atom (cells/load-cells cells/empty-sheet cells/example))
+        frame (wx/Frame {:title "Cells"})
+        grid (wx/Grid {:size [cells/columns cells/rows]
+                       :col-labels (mapv cells/col-name (range cells/columns))
+                       :row-labels (mapv str (range cells/rows))
+                       :min-size [640 420]}
+                      frame)]
+    (wx/set! grid :cells (shown-cells @sheet))
+    (wx/on! grid :edit-start (fn [{:keys [cell]}] (wx/edit-text! (cells/formula @sheet cell))))
+    (wx/on! grid :cell-edit
+            (fn [{:keys [cell value]}]
+              (swap! sheet #(:sheet (edit % cell value)))
+              ;; Grid writes only the cells whose text differs.
+              (wx/set! grid :cells (shown-cells @sheet))))
+    (wx/show! frame)))
+
+(defn open! [] (open-with! cells/edit))
+
+(defn -main [& _] (wx/run! open!))
