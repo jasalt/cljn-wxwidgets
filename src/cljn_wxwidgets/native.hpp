@@ -2,6 +2,9 @@
 
 #include <wx/wx.h>
 #include <wx/weakref.h>
+#include <wx/dcbuffer.h>
+#include <cmath>
+#include <vector>
 #include <jank/runtime/context.hpp>
 #include <jank/runtime/core.hpp>
 #include <jank/runtime/obj/promise.hpp>
@@ -78,6 +81,20 @@ namespace cljnwx {
     return put(new wxSlider(at(parent), wxID_ANY, 0, 0, 100));
   }
   inline long panel(long parent) { return put(new wxPanel(at(parent))); }
+  // A drawing surface: takes focus on click and receives every key.
+  inline long canvas(long parent) {
+    auto *p = new wxPanel(at(parent), wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                          wxWANTS_CHARS | wxFULL_REPAINT_ON_RESIZE);
+    long id = put(p);
+    p->Bind(wxEVT_LEFT_DOWN, [p](wxMouseEvent &e) { p->SetFocus(); e.Skip(); });
+    p->Bind(wxEVT_RIGHT_DOWN, [p](wxMouseEvent &e) { p->SetFocus(); e.Skip(); });
+    return id;
+  }
+  inline void min_size(long id, int w, int h) { at(id)->SetMinSize(wxSize(w, h)); }
+  inline std::string min_size_of(long id) {
+    auto s = at(id)->GetMinSize();
+    return std::to_string(s.x) + " " + std::to_string(s.y);
+  }
   inline long label(long parent) { return put(new wxStaticText(at(parent), wxID_ANY, "")); }
   inline long field(long parent) {
     return put(new wxTextCtrl(at(parent), wxID_ANY));
@@ -211,6 +228,81 @@ namespace cljnwx {
   inline void bind_edit(long id) {
     at(id)->Bind(wxEVT_TEXT, [id](wxCommandEvent &e) { dispatch(id, "edit", e.GetString()); });
   }
+  // Painting. The DC exists only while a paint delivery runs; dc() is null
+  // at any other time, so drawing outside the handler is detectable.
+  inline wxDC *&dc() {
+    static wxDC *current = nullptr;
+    return current;
+  }
+  inline bool painting() { return dc() != nullptr; }
+  // Polyline points arrive one at a time between begin and end.
+  inline std::vector<wxPoint> &points() {
+    static std::vector<wxPoint> pts;
+    return pts;
+  }
+  inline void paint_into(long id, wxDC &target) {
+    struct scope {
+      scope(wxDC &t) { dc() = &t; points().clear(); }
+      ~scope() { dc() = nullptr; }
+    } s(target);
+    dispatch(id, "paint");
+  }
+  inline void bind_paint(long id) {
+    auto *w = at(id);
+    w->SetBackgroundStyle(wxBG_STYLE_PAINT);
+    w->Bind(wxEVT_PAINT, [id](wxPaintEvent &) {
+      wxAutoBufferedPaintDC target(at(id));
+      paint_into(id, target);
+    });
+  }
+  inline void draw_background(std::string const &color) {
+    dc()->SetBackground(wxBrush(wxColour(text(color))));
+    dc()->Clear();
+  }
+  inline void line_point(double x, double y) {
+    points().emplace_back(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)));
+  }
+  inline void draw_polyline(std::string const &color, double width) {
+    auto &pts = points();
+    if (pts.size() > 1) {
+      dc()->SetPen(wxPen(wxColour(text(color)), std::max(1, static_cast<int>(std::lround(width)))));
+      dc()->DrawLines(static_cast<int>(pts.size()), pts.data());
+    }
+    pts.clear();
+  }
+  inline void repaint(long id) { at(id)->Refresh(false); }
+
+  // Mouse and key events: copy the fields, then let wx run its default.
+  // "button x y": the button that changed, else the one held, else none.
+  inline wxString mouse_value(wxMouseEvent const &e) {
+    char const *b = (e.LeftDown() || e.LeftUp()) ? "left"
+                  : (e.RightDown() || e.RightUp()) ? "right"
+                  : e.LeftIsDown() ? "left" : e.RightIsDown() ? "right" : "none";
+    return wxString::Format("%s %d %d", b, e.GetX(), e.GetY());
+  }
+  inline void bind_mouse(long id, wxEventTypeTag<wxMouseEvent> const &type, char const *name) {
+    at(id)->Bind(type, [id, name](wxMouseEvent &e) {
+      dispatch(id, name, mouse_value(e));
+      e.Skip();
+    });
+  }
+  inline void bind_mouse_down(long id) {
+    bind_mouse(id, wxEVT_LEFT_DOWN, "mouse-down");
+    bind_mouse(id, wxEVT_RIGHT_DOWN, "mouse-down");
+  }
+  inline void bind_mouse_up(long id) {
+    bind_mouse(id, wxEVT_LEFT_UP, "mouse-up");
+    bind_mouse(id, wxEVT_RIGHT_UP, "mouse-up");
+  }
+  inline void bind_motion(long id) { bind_mouse(id, wxEVT_MOTION, "motion"); }
+  inline void bind_leave(long id) { bind_mouse(id, wxEVT_LEAVE_WINDOW, "leave"); }
+  inline void bind_key_down(long id) {
+    at(id)->Bind(wxEVT_KEY_DOWN, [id](wxKeyEvent &e) {
+      dispatch(id, "key-down", wxString::Format("%d", e.GetKeyCode()));
+      e.Skip();
+    });
+  }
+
   inline void post(long id) {
     wxTheApp->CallAfter([id] { dispatch(id, "job"); });
   }

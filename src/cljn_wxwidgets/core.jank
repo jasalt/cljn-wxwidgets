@@ -1,5 +1,6 @@
 (ns cljn-wxwidgets.core
   (:refer-clojure :exclude [get run!])
+  (:require [clojure.string])
   (:include "cljn_wxwidgets/native.hpp"))
 
 (defonce ^:private state (atom {:phase :new :last 0 :jobs {}}))
@@ -32,6 +33,16 @@
   (let [[status] (guarded (@on-error e context))]
     (when (= :error status) (println "wx on-error failed" context (ex-message e)))))
 
+(defn- mouse [value]
+  (let [[button x y] (clojure.string/split value #" ")]
+    {:button (keyword button) :x (parse-long x) :y (parse-long y)}))
+
+(def ^:private named-keys
+  {27 :escape 13 :enter 8 :backspace 9 :tab 127 :delete 32 :space
+   314 :left 315 :up 316 :right 317 :down})
+
+(defn- key-name [code] (clojure.core/get named-keys code code))
+
 (defn veto! [event]
   (when-not (and (cpp/cljnwx.main_thread) (= :close (:type event))
                  (identical? event (:event *delivery*)))
@@ -56,7 +67,9 @@
                 nil)
     (let [type (keyword event)
           e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
-                                          (#{:select :change} type) (assoc :value (parse-long value)))
+                                          (#{:select :change} type) (assoc :value (parse-long value))
+                                          (#{:mouse-down :mouse-up :motion :leave} type) (merge (mouse value))
+                                          (= type :key-down) (assoc :key (key-name (parse-long value))))
           veto (atom false)]
       (when-let [handler (get-in @handlers [id type])]
         (binding [*delivery* {:event e :veto veto}]
@@ -118,6 +131,12 @@
                :select (cpp/cljnwx.bind_select n)
                :change (cpp/cljnwx.bind_change n)
                :close (cpp/cljnwx.bind_close n)
+               :paint (cpp/cljnwx.bind_paint n)
+               :mouse-down (cpp/cljnwx.bind_mouse_down n)
+               :mouse-up (cpp/cljnwx.bind_mouse_up n)
+               :motion (cpp/cljnwx.bind_motion n)
+               :leave (cpp/cljnwx.bind_leave n)
+               :key-down (cpp/cljnwx.bind_key_down n)
                (throw (ex-info "Unknown event" {:event event}))))
            (swap! widgets assoc-in [id :bound event] true))
          (swap! handlers assoc-in [id event] f)
@@ -154,6 +173,46 @@
 
 (defn timer-running? [id]
   (gui #(boolean (cpp/cljnwx.timer_running (cpp/cast cpp/long id)))))
+
+(defn- color? [c] (and (string? c) (re-matches #"#[0-9a-fA-F]{6}" c)))
+
+(defn- finite? [x] (and (number? x) (not (NaN? x)) (not (infinite? x))))
+
+(defn- check-command! [index cmd]
+  (let [fail #(throw (ex-info (str "paint: " %) {:index index :command cmd}))]
+    (when-not (vector? cmd) (fail "expected a command vector"))
+    (case (first cmd)
+      :background (when-not (and (= 2 (count cmd)) (color? (second cmd)))
+                    (fail "expected [:background \"#rrggbb\"]"))
+      :polyline (let [[_ c width points] cmd]
+                  (when-not (and (= 4 (count cmd)) (color? c) (finite? width) (pos? width)
+                                 (sequential? points)
+                                 (every? #(and (sequential? %) (= 2 (count %)) (every? finite? %)) points))
+                    (fail "expected [:polyline \"#rrggbb\" width [[x y] ...]]")))
+      (fail "unknown command"))))
+
+(defn paint!
+  "Draw commands on the window being painted. Valid only while a :paint
+   handler runs; the drawing surface does not exist at any other time.
+   Commands: [:background \"#rrggbb\"] fills the window and
+   [:polyline \"#rrggbb\" width [[x y] ...]] strokes connected lines.
+   All commands are checked before any is drawn."
+  [commands]
+  (when-not (and (cpp/cljnwx.main_thread) (cpp/cljnwx.painting) (= :paint (:type (:event *delivery*))))
+    (throw (ex-info "paint! requires an active :paint delivery" {})))
+  (doseq [[i cmd] (map-indexed vector commands)] (check-command! i cmd))
+  (doseq [[op c width points] commands]
+    (if (= :background op)
+      (cpp/cljnwx.draw_background (cpp/cast cpp/std.string c))
+      (do (doseq [[x y] points]
+            (cpp/cljnwx.line_point (cpp/cast cpp/double (double x)) (cpp/cast cpp/double (double y))))
+          (cpp/cljnwx.draw_polyline (cpp/cast cpp/std.string c) (cpp/cast cpp/double (double width))))))
+  nil)
+
+(defn repaint!
+  "Schedule a :paint delivery for id."
+  [id]
+  (gui (fn [] (cpp/cljnwx.repaint (cpp/cast cpp/long (live! id))) id)))
 
 (defn quit! [] (gui #(cpp/cljnwx.quit)))
 
@@ -206,7 +265,7 @@
 
 (defn- property! [id k]
   (let [t (:type (info id))]
-    (when-not (or (= k :enabled)
+    (when-not (or (#{:enabled :min-size} k)
                   (case t
                     :Frame (= k :title)
                     (:Button :StaticText) (= k :label)
@@ -221,7 +280,7 @@
 (def defaults
   "Value a property returns to when a mounted view stops passing it.
    Per-type entries override the shared ones; see default."
-  {:enabled true :invalid false :read-only false :title "" :label ""
+  {:enabled true :min-size [-1 -1] :invalid false :read-only false :title "" :label ""
    :value "" :items [] :selection -1
    :Gauge {:value 0 :range 100}
    :Slider {:value 0 :min 0 :max 100}})
@@ -252,6 +311,7 @@
                w (cpp/cljnwx.at n)]
            (case k
              :enabled (boolean (cpp/.IsThisEnabled w))
+             :min-size (mapv parse-long (clojure.string/split (cpp/cljnwx.min_size_of n) #" "))
              :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxFrame) w)))
              :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
              :value (case t
@@ -279,6 +339,9 @@
                  w (cpp/cljnwx.at n)]
              (case k
                :enabled (cpp/.Enable w (cpp/cast cpp/bool (boolean v)))
+               ;; -1 leaves a dimension to the widget's best size.
+               :min-size (let [[mw mh] v]
+                           (cpp/cljnwx.min_size n (int-in! k mw -1 int-max) (int-in! k mh -1 int-max)))
                :title (cpp/.SetTitle (cpp/cast (:* cpp/wxFrame) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :value (case t
@@ -319,6 +382,10 @@
 
 (defwidget Panel "Create a child container." [opts parent]
   (register! (cpp/cljnwx.panel (cpp/cast cpp/long (live! parent))) :Panel parent opts))
+
+(defwidget Canvas "Create a Panel to draw on: handle :paint with paint!, plus mouse and
+   key events. It takes keyboard focus when clicked." [opts parent]
+  (register! (cpp/cljnwx.canvas (cpp/cast cpp/long (live! parent))) :Canvas parent opts))
 
 (defwidget StaticText "Create a label." [opts parent]
   (register! (cpp/cljnwx.label (cpp/cast cpp/long (live! parent))) :StaticText parent opts))

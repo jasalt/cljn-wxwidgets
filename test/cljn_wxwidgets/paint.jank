@@ -1,0 +1,103 @@
+(ns cljn-wxwidgets.paint
+  "Paint commands render through a :paint handler, paint! is valid only
+   inside one, and mouse and key events arrive as plain maps."
+  (:require [cljn-wxwidgets.core :as wx])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "paint check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- i [v] (cpp/cast cpp/int v))
+(defn- render [id w h] (cpp/wxtest.render (n id) (i w) (i h)))
+(defn- pixel [x y] (cpp/wxtest.pixel (i x) (i y)))
+(defn- mouse [id kind button x y] (cpp/wxtest.mouse (n id) kind button (i x) (i y)))
+
+(defn- rejects? [f]
+  (try (f) false (catch cpp/jank.runtime.object_ref e (ex-message e))))
+
+(defn- drawing []
+  (let [frame (wx/Frame {})
+        canvas (wx/Canvas {:min-size [100 80]} frame)
+        commands (atom [[:background "#ffffff"]
+                        [:polyline "#ff0000" 3 [[10 10] [90 10]]]
+                        [:polyline "#0000ff" 1 [[50 20] [50 70]]]])
+        paints (atom 0)
+        kept (atom nil)]
+    (wx/on! canvas :paint (fn [e] (swap! paints inc) (reset! kept e) (wx/paint! @commands)))
+    (render canvas 100 80)
+    (check "painted once" (= 1 @paints))
+    (check "background" (= "#ffffff" (pixel 5 50)))
+    (check "red line" (= "#ff0000" (pixel 40 10)))
+    (check "blue line" (= "#0000ff" (pixel 50 40)))
+    (check "min-size" (= [100 80] (wx/get canvas :min-size)))
+    ;; State changes show on the next paint.
+    (reset! commands [[:background "#00ff00"]])
+    (render canvas 100 80)
+    (check "repainted from new commands" (= "#00ff00" (pixel 40 10)))
+    ;; Outside a :paint delivery there is no surface.
+    (check "paint! outside handler throws" (rejects? #(wx/paint! [[:background "#000000"]])))
+    (check "paint! from a click handler throws"
+           (let [b (wx/Button {} frame) r (atom nil)]
+             (wx/on! b :click (fn [_] (reset! r (rejects? #(wx/paint! [])))))
+             (cpp/wxtest.click (n b))
+             @r))
+    (check "paint! from another thread throws" @(future (rejects? #(wx/paint! []))))
+    (check "kept paint event is plain data" (= {:type :paint :source canvas} @kept))
+    ;; Bad commands are rejected before anything is drawn.
+    (let [errors (atom [])
+          previous @wx/on-error]
+      (reset! wx/on-error (fn [e _] (swap! errors conj (ex-message e))))
+      (reset! commands [[:background "#123456"] [:polyline "red" 1 [[0 0] [1 1]]]])
+      (render canvas 100 80)
+      (reset! commands [[:polyline "#000000" 1 [[0 0] ["x" 1]]]])
+      (render canvas 100 80)
+      (reset! wx/on-error previous)
+      (check (str "bad commands reported " @errors) (= 2 (count @errors)))
+      (check "nothing drawn from a rejected list" (not= "#123456" (pixel 5 5))))
+    (wx/repaint! canvas)
+    (wx/destroy! frame)))
+
+(defn- input []
+  (let [frame (wx/Frame {})
+        canvas (wx/Canvas {} frame)
+        seen (atom [])]
+    (doseq [event [:mouse-down :mouse-up :motion :leave :key-down]]
+      (wx/on! canvas event #(swap! seen conj (dissoc % :source))))
+    (mouse canvas "down" "left" 10 20)
+    (mouse canvas "drag" "left" 15 25)
+    (mouse canvas "up" "left" 15 25)
+    (mouse canvas "down" "right" 30 40)
+    (mouse canvas "up" "right" 30 40)
+    (mouse canvas "motion" "none" 1 2)
+    (mouse canvas "leave" "none" 200 2)
+    (cpp/wxtest.key_down (n canvas) (cpp/wxtest.key_escape))
+    (check (str "mouse and key events " @seen)
+           (= [{:type :mouse-down :button :left :x 10 :y 20}
+               {:type :motion :button :left :x 15 :y 25}
+               {:type :mouse-up :button :left :x 15 :y 25}
+               {:type :mouse-down :button :right :x 30 :y 40}
+               {:type :mouse-up :button :right :x 30 :y 40}
+               {:type :motion :button :none :x 1 :y 2}
+               {:type :leave :button :none :x 200 :y 2}
+               {:type :key-down :key :escape}]
+              @seen))
+    ;; A plain Panel takes the same events.
+    (let [panel (wx/Panel {} frame) got (atom nil)]
+      (wx/on! panel :paint (fn [_] (reset! got :painted) (wx/paint! [[:background "#0000ff"]])))
+      (render panel 10 10)
+      (check "plain Panel paints" (and (= :painted @got) (= "#0000ff" (pixel 5 5)))))
+    (wx/destroy! frame)))
+
+(defn -main [& _]
+  (wx/run! (fn [] (wx/later! (fn [] (try (drawing) (input)
+                                         (catch cpp/jank.runtime.object_ref e
+                                           (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                                         (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: paint")))

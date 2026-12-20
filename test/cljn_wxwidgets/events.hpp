@@ -70,6 +70,45 @@ namespace wxtest {
   // Close as the user does, leaving the frame scheduled for deletion.
   inline void close_only(long id) { cljnwx::at(id)->Close(true); }
 
+  // Render window id's :paint handler into an offscreen bitmap, then read
+  // pixels from it as "#rrggbb".
+  inline wxBitmap &frame_buffer() {
+    static wxBitmap bmp;
+    return bmp;
+  }
+  inline void render(long id, int w, int h) {
+    frame_buffer() = wxBitmap(w, h, 24);
+    wxMemoryDC dc(frame_buffer());
+    cljnwx::paint_into(id, dc);
+  }
+  inline std::string pixel(int x, int y) {
+    wxImage img = frame_buffer().ConvertToImage();
+    return wxString::Format("#%02x%02x%02x", img.GetRed(x, y), img.GetGreen(x, y), img.GetBlue(x, y))
+        .ToStdString();
+  }
+
+  // Mouse input as wx delivers it: button is "left" or "right".
+  inline void mouse(long id, std::string const &kind, std::string const &button, int x, int y) {
+    auto *w = cljnwx::at(id);
+    bool left = button == "left";
+    wxEventType type = kind == "down" ? (left ? wxEVT_LEFT_DOWN : wxEVT_RIGHT_DOWN)
+                     : kind == "up" ? (left ? wxEVT_LEFT_UP : wxEVT_RIGHT_UP)
+                     : kind == "leave" ? wxEVT_LEAVE_WINDOW : wxEVT_MOTION;
+    wxMouseEvent e(type);
+    e.SetEventObject(w);
+    e.SetPosition(wxPoint(x, y));
+    e.m_leftDown = left && kind == "drag";
+    w->ProcessWindowEvent(e);
+  }
+  inline void key_down(long id, int code) {
+    auto *w = cljnwx::at(id);
+    wxKeyEvent e(wxEVT_KEY_DOWN);
+    e.SetEventObject(w);
+    e.m_keyCode = code;
+    w->ProcessWindowEvent(e);
+  }
+  inline int key_escape() { return WXK_ESCAPE; }
+
   // A user click on row index of a ListBox (-1: none), as wx reports it.
   inline void pick(long id, int index) {
     auto *l = static_cast<wxListBox *>(cljnwx::at(id));

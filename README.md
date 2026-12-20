@@ -105,8 +105,11 @@ Widgets, their properties (`wx/get`, `wx/set!`, view options) and events:
 | `Choice`, `ListBox` | `:items`, `:selection` (index, -1 for none) | `:select` with the index |
 | `Gauge` | `:range`, `:value` (0 to range) | |
 | `Slider` | `:min`, `:max`, `:value` | `:change` with the value |
+| `Canvas` (or any `Panel`) | | `:paint`; `:mouse-down`, `:mouse-up`, `:motion`, `:leave` with `:button` (`:left`, `:right`, `:none`), `:x`, `:y`; `:key-down` with `:key` |
 
-Every widget has `:enabled`, and every widget fires `:destroy`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
+Every widget has `:enabled` and `:min-size [w h]` (-1 leaves a dimension to wx), and every widget fires `:destroy`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
+
+A `:paint` handler draws with `(wx/paint! commands)`: `[:background "#rrggbb"]` and `[:polyline "#rrggbb" width [[x y] ...]]`. The whole list is checked before anything is drawn. The drawing surface exists only while the handler runs, so `paint!` anywhere else throws. `(wx/repaint! id)` schedules a paint. Mouse and key handlers run before wx's default handling, which still happens; a `Canvas` takes keyboard focus when clicked.
 
 Use one style per widget, not both. `wx/on!` replaces the previous handler for that event. In a view, a changed `:on` function replaces the old one and a removed entry unsubscribes.
 
