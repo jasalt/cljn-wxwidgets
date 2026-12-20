@@ -4,6 +4,6 @@ cd "$(dirname "$0")"
 source scripts/wx-flags.sh
 name=${1:-hello}
 case $name in
-  hello) name=dev-hello ;;
+  hello|counter) name=dev-$name ;;
 esac
 exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.$name"

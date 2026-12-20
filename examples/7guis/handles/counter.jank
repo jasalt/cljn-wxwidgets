@@ -1,0 +1,18 @@
+(ns handles.counter
+  (:require [cljn-wxwidgets.core :as wx]))
+
+(defonce n (atom 0))
+
+(defonce controls (atom nil))
+
+(defn open! []
+  (let [win (wx/Frame {:title "Counter"})
+        panel (wx/Panel {} win)
+        field (wx/TextCtrl {:value (str @n) :read-only true} panel)
+        button (wx/Button {:label "Count"} panel)]
+    (wx/layout! panel (wx/HBox {:gap 8 :padding 12} field button))
+    (wx/on! button :click (fn [_] (wx/set! field :value (str (swap! n inc)))))
+    (reset! controls {:win win :field field :button button})
+    (wx/show! win)))
+
+(defn -main [& _] (wx/run! open!))

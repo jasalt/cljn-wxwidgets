@@ -1,6 +1,13 @@
 # 7GUIs in cljn-wxwidgets
 
-Target: all [seven tasks](https://eugenkiss.github.io/7guis/tasks) in both `handles/` and `mounted/`, then selected reactive experiments. Only domain sources are present so far. See the [comparison protocol](../../docs/research/comparison.md).
+Target: all [seven tasks](https://eugenkiss.github.io/7guis/tasks) in both `handles/` and `mounted/`, then selected reactive experiments. Run the handles Counter from the repository root with `nix develop -c ./dev counter` (nREPL) or `nix develop -c ./run counter` (AOT). To change the increment without resetting the count, evaluate:
+
+```clojure
+(let [{:keys [button field]} @handles.counter/controls]
+  (cljn-wxwidgets.core/on! button :click
+    (fn [_] (cljn-wxwidgets.core/set! field :value (str (swap! handles.counter/n + 10))))))
+```
+ See the [comparison protocol](../../docs/research/comparison.md).
 
 ## Shared domain logic
 

@@ -1,0 +1,6 @@
+(ns cljn-wxwidgets.dev-counter
+  (:require [handles.counter :as counter]
+            [cljn-wxwidgets.core :as wx]
+            [jank.nrepl.server.core :as nrepl]))
+
+(defn -main [& _] (wx/run! counter/open! {:start-nrepl nrepl/background-main}))
