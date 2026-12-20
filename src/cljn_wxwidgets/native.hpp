@@ -25,6 +25,15 @@ namespace cljnwx {
   inline void loop() { wxTheApp->OnRun(); }
   inline void quit() { wxTheApp->ExitMainLoop(); }
   inline bool main_thread() { return wxIsMainThread(); }
+  inline std::string env(char const *name) {
+    char const *v = std::getenv(name);
+    return v ? v : "";
+  }
+  inline long shown_windows() {
+    long n = 0;
+    for (auto *w : wxTopLevelWindows) n += w->IsShown();
+    return n;
+  }
 
   // Main thread only. IDs are never reused, even after deferred deletion.
   // JIT modules may reference the registry before global initializers run.

@@ -2,8 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export GDK_BACKEND=x11
-if (($# == 0)); then set -- smoke lifecycle native-events mounted scenarios; fi
+if (($# == 0)); then set -- smoke lifecycle native-events mounted scenarios examples; fi
 for suite in "$@"; do
+  if [[ $suite == examples ]]; then scripts/smoke-examples.sh; continue; fi
   ./run "$suite" --build-only
   output=$(timeout "${WX_TEST_TIMEOUT:-60}" xvfb-run -a "target/$suite" 2>&1) || {
     echo "$suite failed: $output" >&2

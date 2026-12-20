@@ -120,6 +120,10 @@
    (try
      (setup)
      (when start-nrepl (start-nrepl))
+     ;; Startup check for built binaries: open the windows, then exit.
+     (when (= "1" (cpp/cljnwx.env "CLJN_WX_SMOKE"))
+       (later! #(do (println "smoke: shown windows" (cpp/cljnwx.shown_windows))
+                    (cpp/cljnwx.quit))))
      (cpp/cljnwx.loop)
      (finally (swap! state assoc :phase :stopped :jobs {})))))
 
