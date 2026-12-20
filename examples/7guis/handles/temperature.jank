@@ -1,0 +1,18 @@
+(ns handles.temperature
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.temperature :as t]))
+
+(defn open! []
+  (let [frame (wx/Frame {:title "Temperature Converter"})
+        panel (wx/Panel {} frame)
+        c (wx/TextCtrl {} panel)
+        f (wx/TextCtrl {} panel)]
+    (wx/layout! panel (wx/HBox {:gap 6 :padding 10}
+                               c (wx/StaticText {:label "°C ="} panel)
+                               f (wx/StaticText {:label "°F"} panel)))
+    (doseq [[source k target] [[c :celsius f] [f :fahrenheit c]]]
+      (wx/on! source :edit (fn [{:keys [value]}]
+                             (when-let [v (t/convert k value)] (wx/set! target :value v)))))
+    (wx/show! frame)))
+
+(defn -main [& _] (wx/run! open!))

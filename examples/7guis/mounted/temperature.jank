@@ -1,0 +1,16 @@
+(ns mounted.temperature
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.temperature :as t]))
+
+(defn open! []
+  (let [state (atom t/initial)
+        field (fn [k] [wx/TextCtrl {:value (k @state) :on {:edit #(swap! state t/edit k (:value %))}}])
+        view (fn [] [wx/Frame {:title "Temperature Converter"}
+                     [wx/Panel {}
+                      [wx/HBox {:gap 6 :padding 10}
+                       (field :celsius) [wx/StaticText {:label "°C ="}]
+                       (field :fahrenheit) [wx/StaticText {:label "°F"}]]]])]
+    (wx/show! (ui/root (ui/mount! nil view {:watch [state]})))))
+
+(defn -main [& _] (wx/run! open!))
