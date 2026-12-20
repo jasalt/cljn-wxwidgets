@@ -1,6 +1,6 @@
 # cljn-wxwidgets
 
-Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The handles and mounted APIs support Counter, Temperature Converter and Flight Booker. The remaining examples and some API details below are planned. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
+wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The handles and mounted APIs implement all seven 7GUIs tasks: Counter, Temperature Converter, Flight Booker, Timer, CRUD, Circle Drawer and Cells. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
 
 With the [sibling ClojureNative checkout](docs/plan.md#tooling) in place, check wx header loading and UTF-8 conversion on Linux:
 
@@ -170,5 +170,6 @@ First target: the widgets, layouts, timers, dialogs, painting and grid needed fo
 
 - [Development plan](docs/plan.md): architecture decisions and phases
 - [7GUIs comparison](docs/research/comparison.md): criteria and scenarios for comparing with `cljn-qt`
+- [Comparison results, 2026-12-20](docs/research/comparison-results-2026-12-20.md): matched cases, evidence and timings against `cljn-qt`
 - [Native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md): what plain `cpp/` interop can and cannot do with wx
 - [7GUIs examples](examples/7guis/README.md): domain rules shared (by manual copy) with `cljn-qt`
