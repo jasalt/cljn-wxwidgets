@@ -7,6 +7,7 @@
 #include <jank/runtime/obj/promise.hpp>
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <unordered_map>
 
 namespace cljnwx {
@@ -42,10 +43,15 @@ namespace cljnwx {
     static std::unordered_map<long, wxWeakRef<wxWindow>> table;
     return table;
   }
-  inline long put(wxWindow *window) {
+  // Windows and timers share one id space, so handlers never collide.
+  inline long next_id() {
     static long last = 0;
-    windows()[++last] = window;
-    return last;
+    return ++last;
+  }
+  inline long put(wxWindow *window) {
+    long id = next_id();
+    windows()[id] = window;
+    return id;
   }
   inline wxWindow *at(long id) {
     auto it = windows().find(id);
@@ -120,10 +126,61 @@ namespace cljnwx {
       return false;
     }
   }
+  // A window that is gone or on its way out: wx deletes closed frames later,
+  // on idle, so a closed frame stays reachable for a while.
+  // Checks ancestors too: children of a closed frame are deleted with it.
+  inline bool leaving(wxWindow *w) {
+    if (!w) return true;
+    for (; w; w = w->GetParent())
+      if (w->IsBeingDeleted() || (wxTheApp && wxTheApp->IsScheduledForDestruction(w))) return true;
+    return false;
+  }
+
+  // Timers are owned by a window: they never tick for a leaving owner and
+  // are deleted with it. Main thread only, like the window registry.
+  struct ticker : wxTimer {
+    long id, owner;
+    ticker(long id, long owner) : id(id), owner(owner) {}
+    void Notify() override {
+      if (leaving(at(owner))) { Stop(); return; }
+      dispatch(id, "tick");
+    }
+  };
+  inline auto &timers() {
+    static std::unordered_map<long, std::unique_ptr<ticker>> table;
+    return table;
+  }
+  inline long start_timer(long owner, int ms, bool once) {
+    long id = next_id();
+    auto t = std::make_unique<ticker>(id, owner);
+    t->Start(ms, once);
+    timers()[id] = std::move(t);
+    return id;
+  }
+  // Stop now; delete later, since a tick handler may stop its own timer
+  // while wx is still inside that timer's Notify.
+  inline bool stop_timer(long id) {
+    auto it = timers().find(id);
+    if (it == timers().end()) return false;
+    it->second->Stop();
+    wxTheApp->CallAfter([id] { timers().erase(id); });
+    return true;
+  }
+  inline bool timer_running(long id) {
+    auto it = timers().find(id);
+    return it != timers().end() && it->second->IsRunning();
+  }
+  inline long timer_count() { return static_cast<long>(timers().size()); }
+  inline void stop_owned_timers(long owner) {
+    for (auto &[id, t] : timers())
+      if (t->owner == owner) stop_timer(id);
+  }
+
   inline void watch_destroy(long id) {
     at(id)->Bind(wxEVT_DESTROY, [id](wxWindowDestroyEvent &e) {
       e.Skip();
       if (e.GetEventObject() != at(id)) return;
+      stop_owned_timers(id);
       dispatch(id, "destroy");
       windows().erase(id);
     });

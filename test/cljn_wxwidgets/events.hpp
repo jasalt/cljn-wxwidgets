@@ -44,6 +44,25 @@ namespace wxtest {
     c->ProcessWindowEvent(e);
   }
 
+  // Run the event loop for ms, so real timers fire and queued work runs.
+  inline void pump(long ms) {
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end) {
+      wxTheApp->Yield(true);
+      wxMilliSleep(2);
+    }
+  }
+
+  // Deliver a tick now, as wx would on expiry, whether or not it is running.
+  inline bool notify(long id) {
+    auto it = cljnwx::timers().find(id);
+    if (it == cljnwx::timers().end()) return false;
+    it->second->Notify();
+    return true;
+  }
+  // Close as the user does, leaving the frame scheduled for deletion.
+  inline void close_only(long id) { cljnwx::at(id)->Close(true); }
+
   // A user click on row index of a ListBox (-1: none), as wx reports it.
   inline void pick(long id, int index) {
     auto *l = static_cast<wxListBox *>(cljnwx::at(id));

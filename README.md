@@ -151,6 +151,8 @@ wxWidgets allows one application per process, started once, with its event loop 
 
 Handles are integers. A handle becomes dead when its window is destroyed: children immediately, top-level windows once the event loop idles, as wxWidgets defers that deletion. Operations on a dead handle throw.
 
+Timers belong to a window. `(wx/timer! owner ms f)` calls `f` with `{:type :tick :source timer-id}` every `ms` milliseconds on the wx thread (`{:once true}` for a single tick) and returns the timer id. `wx/stop-timer!` stops it, including from its own handler. A timer stops when its owner, or an ancestor of the owner, closes or is destroyed. It does not tick even while a closed frame waits for deletion. A tick is a wakeup, not a measured interval, so measure elapsed time with a clock.
+
 ## Scope
 
 First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK. macOS follows once Linux works. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.

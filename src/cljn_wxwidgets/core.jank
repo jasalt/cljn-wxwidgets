@@ -8,6 +8,9 @@
 
 (defonce ^:private widgets (atom {}))
 
+;; timer id -> owner window id
+(defonce ^:private timer-owners (atom {}))
+
 (def ^:dynamic *delivery* nil)
 
 (defn print-error [e context]
@@ -43,8 +46,11 @@
             (let [[status v] (guarded (f))]
               (when (= :error status) (report! v {:phase :job :job id})))
             nil)
-    "destroy" (let [cleanup (get-in @handlers [id :destroy])]
-                (swap! handlers dissoc id)
+    "destroy" (let [cleanup (get-in @handlers [id :destroy])
+                    owned (vec (for [[t owner] @timer-owners :when (= owner id)] t))]
+                ;; Native timers are already stopped; drop their handlers.
+                (swap! handlers #(apply dissoc % id owned))
+                (swap! timer-owners #(apply dissoc % owned))
                 (swap! widgets dissoc id)
                 (when cleanup (cleanup {:type :destroy :source id}))
                 nil)
@@ -56,6 +62,12 @@
         (binding [*delivery* {:event e :veto veto}]
           (let [[status v] (guarded (handler e))]
             (when (= :error status) (report! v {:phase :handler :event e})))))
+      ;; A one-shot timer has fired: release it.
+      (when (and (= type :tick) (contains? @timer-owners id)
+                 (not (cpp/cljnwx.timer_running (cpp/cast cpp/long id))))
+        (swap! handlers dissoc id)
+        (swap! timer-owners dissoc id)
+        (cpp/cljnwx.stop_timer (cpp/cast cpp/long id)))
       @veto)))
 
 (defn later! [f]
@@ -113,6 +125,35 @@
 
 (defn off! [id event]
   (gui (fn [] (live! id) (swap! handlers update id dissoc event) id)))
+
+(defn stop-timer!
+  "Stop timer id and drop its handler. No tick is delivered afterwards.
+   Returns false when it was already stopped."
+  [id]
+  (gui (fn []
+         (swap! handlers dissoc id)
+         (swap! timer-owners dissoc id)
+         (boolean (cpp/cljnwx.stop_timer (cpp/cast cpp/long id))))))
+
+(defn timer!
+  "Call (f {:type :tick :source timer-id}) every ms milliseconds on the wx
+   thread, or once with {:once true}. The timer belongs to window owner: it
+   stops when the owner is closed or destroyed, and never ticks after that.
+   Returns the timer id for stop-timer!."
+  ([owner ms f] (timer! owner ms f {}))
+  ([owner ms f {:keys [once]}]
+   (when-not (and (integer? ms) (pos? ms) (<= ms 2147483647))
+     (throw (ex-info "Timer interval must be a positive int" {:ms ms})))
+   (gui (fn []
+          (live! owner)
+          (let [id (cpp/cljnwx.start_timer (cpp/cast cpp/long owner) (cpp/cast cpp/int ms)
+                                           (cpp/cast cpp/bool (boolean once)))]
+            (swap! handlers assoc-in [id :tick] f)
+            (swap! timer-owners assoc id owner)
+            id)))))
+
+(defn timer-running? [id]
+  (gui #(boolean (cpp/cljnwx.timer_running (cpp/cast cpp/long id)))))
 
 (defn quit! [] (gui #(cpp/cljnwx.quit)))
 

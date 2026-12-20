@@ -1,0 +1,118 @@
+(ns cljn-wxwidgets.timers
+  "Window-owned timers: real ticks, one-shot release, stop, and no tick
+   after the owner closes or is destroyed, even with work still queued."
+  (:require [cljn-wxwidgets.core :as wx])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "timers check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- pump [ms] (cpp/wxtest.pump (cpp/cast cpp/long ms)))
+(defn- timer-count [] (cpp/cljnwx.timer_count))
+(defn- notify [t] (cpp/wxtest.notify (n t)))
+
+(defn- repeating []
+  (let [frame (wx/Frame {})
+        ticks (atom [])
+        t (wx/timer! frame 10 #(swap! ticks conj %))]
+    (pump 200)
+    (check (str "repeats " (count @ticks)) (>= (count @ticks) 3))
+    (check "tick event" (= {:type :tick :source t} (first @ticks)))
+    (check "running" (wx/timer-running? t))
+    (check "stop" (wx/stop-timer! t))
+    (let [seen (count @ticks)]
+      (notify t)
+      (pump 100)
+      (check "no tick after stop" (= seen (count @ticks)))
+      (check "stopped" (not (wx/timer-running? t)))
+      (check "second stop is false" (not (wx/stop-timer! t))))
+    (wx/destroy! frame)))
+
+(defn- one-shot []
+  (let [frame (wx/Frame {})
+        before (timer-count)
+        ticks (atom 0)
+        t (wx/timer! frame 10 (fn [_] (swap! ticks inc)) {:once true})]
+    (pump 150)
+    (check "one-shot fires once" (= 1 @ticks))
+    (check "one-shot released" (= before (timer-count)))
+    (check "one-shot not running" (not (wx/timer-running? t)))
+    (wx/destroy! frame)))
+
+(defn- self-stop []
+  (let [frame (wx/Frame {})
+        ticks (atom 0)
+        t (atom nil)]
+    (reset! t (wx/timer! frame 10 (fn [_] (swap! ticks inc) (wx/stop-timer! @t))))
+    (pump 150)
+    (check "handler stops its own timer" (= 1 @ticks))
+    (wx/destroy! frame)))
+
+(defn- owner-closed []
+  ;; Closed but not yet deleted: wx deletes frames on idle.
+  (let [frame (wx/Frame {})
+        panel (wx/Panel {} frame)
+        ticks (atom 0)
+        on-frame (wx/timer! frame 10 (fn [_] (swap! ticks inc)))
+        on-child (wx/timer! panel 10 (fn [_] (swap! ticks inc)))
+        queued (atom 0)]
+    (pump 50)
+    (cpp/wxtest.close_only (n frame))
+    (let [seen @ticks]
+      ;; Work queued after the close, and a tick wx delivers before deletion.
+      (wx/later! #(swap! queued inc))
+      (notify on-frame)
+      (notify on-child)
+      (check "no tick while owner is scheduled for deletion" (= seen @ticks))
+      (pump 150)
+      (check "queued work drained" (= 1 @queued))
+      (check "no tick after owner deleted" (= seen @ticks))
+      (check "owner gone" (not (wx/alive? frame)))
+      (check "timers stopped with owner"
+             (not (or (wx/timer-running? on-frame) (wx/timer-running? on-child))))
+      (check "late notify finds no timer" (not (or (notify on-frame) (notify on-child)))))))
+
+(defn- owner-destroyed []
+  (let [frame (wx/Frame {})
+        panel (wx/Panel {} frame)
+        before (timer-count)
+        ticks (atom 0)
+        t (wx/timer! panel 10 (fn [_] (swap! ticks inc)))]
+    (pump 50)
+    (wx/destroy! panel)
+    (let [seen @ticks]
+      (pump 100)
+      (check "destroyed child owner stops ticks" (= seen @ticks))
+      (check "destroyed owner releases timer" (= before (timer-count)))
+      (check "timer for dead owner rejected"
+             (try (wx/timer! panel 10 identity) false
+                  (catch cpp/jank.runtime.object_ref _ true))))
+    (wx/destroy! frame)))
+
+(defn- errors []
+  (let [frame (wx/Frame {})
+        reported (atom [])
+        previous @wx/on-error]
+    (reset! wx/on-error (fn [e ctx] (swap! reported conj [(ex-message e) (:phase ctx) (get-in ctx [:event :type])])))
+    (wx/timer! frame 10 (fn [_] (throw (ex-info "tick boom" {}))) {:once true})
+    (pump 100)
+    (reset! wx/on-error previous)
+    (check "tick errors reported" (= [["tick boom" :handler :tick]] @reported))
+    (check "bad interval rejected"
+           (try (wx/timer! frame 0 identity) false (catch cpp/jank.runtime.object_ref _ true)))
+    (wx/destroy! frame)))
+
+(defn -main [& _]
+  (wx/run! (fn [] (wx/later! (fn [] (try (repeating) (one-shot) (self-stop) (owner-closed)
+                                         (owner-destroyed) (errors)
+                                         (catch cpp/jank.runtime.object_ref e
+                                           (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                                         (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: timers")))
