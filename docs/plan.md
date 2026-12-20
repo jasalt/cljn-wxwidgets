@@ -70,6 +70,10 @@ With `follows` there is no second pin to update. When the ClojureNative `flake.l
 
 The host-wx route (Fedora `wxGTK-devel` with a ClojureNative binary patched to the host loader, as `cljn-qt/build.sh` does for Qt) also works, but only as a fallback without Nix. It is not reproducible and is not the route for testing ClojureNative changes. The stale `cmake` build in `../clojurenative/compiler+runtime/build` crashed on `(println "hi")` even inside `nix develop` on 2026-12-20; ignore it. A fresh cmake build in `../clojurenative-wxwidgets` works.
 
+### Runtime notes
+
+`(deref p ms timeout-val)` returns `nil` instead of the value or `timeout-val` in this ClojureNative build, for both promises and futures (checked over nREPL 2026-12-20). Use `cljnwx::wait_for` for bounded waits. `Thread/sleep` does not resolve; use `wxMilliSleep`.
+
 ## Phases
 
 1. **Boundary and loop.** Write the flake described above. Create the repository skeleton and the native header from the spike. Make `run!` work in JIT with nREPL and as an AOT binary. Verify that REPL calls reach the main thread, windows close and reopen, quit ends the process, and tests run under Xvfb.
