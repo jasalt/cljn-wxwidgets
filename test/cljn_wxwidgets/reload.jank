@@ -1,0 +1,52 @@
+(ns cljn-wxwidgets.reload
+  "Live handles, layouts and mounted trees survive reloading the library.
+   JIT only: run with ./run-tests reload."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [handles.counter :as hc]
+            [mounted.counter :as mc])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(defn- check [label ok]
+  (when-not ok (println "reload check failed:" label))
+  ok)
+
+(defn- descendants-of [id]
+  (loop [todo [id] out []]
+    (if-let [[x & more] (seq todo)]
+      (recur (into (vec more) (wx/children x)) (conj out x))
+      (sort out))))
+
+(defn- click [id] (cpp/wxtest.click (cpp/cast cpp/long id)))
+
+(defn- exercise [done]
+  (let [hframe (hc/open!)
+        {:keys [field button]} @hc/controls
+        mframe (mc/open!)
+        [mfield mbutton] (filter #(#{:TextCtrl :Button} (:type (wx/info %))) (descendants-of mframe))
+        panel (first (wx/children mframe))
+        old-layout (wx/HBox {:gap 4} mfield mbutton)
+        before {:handles (descendants-of hframe) :mounted (descendants-of mframe)}]
+    (reset! hc/n 0)
+    (click button)
+    (reset! mc/n 5)
+    (wx/later!
+     (fn []
+       (require 'cljn-wxwidgets.core :reload 'cljn-wxwidgets.ui :reload)
+       (click button)
+       (click mbutton)
+       (wx/later!
+        (fn []
+          (let [ok (and (check "handles tree kept" (= (:handles before) (descendants-of hframe)))
+                        (check "handles handler and field" (= "2" (wx/get field :value)))
+                        (check "mounted tree kept" (= (:mounted before) (descendants-of mframe)))
+                        (check "mounted state rendered" (= "6" (wx/get mfield :value)))
+                        (check "pre-reload layout accepted" (= panel (wx/layout! panel old-layout)))
+                        (check "type lookup" (= :Frame (wx/widget-type wx/Frame))))]
+            (reset! done ok)
+            (wx/quit!))))))))
+
+(defn -main [& _]
+  (let [done (atom false)]
+    (wx/run! (fn [] (wx/later! #(exercise done))) {:keep-alive? true})
+    (when @done (println "ok: reload"))))
