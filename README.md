@@ -1,6 +1,15 @@
 # cljn-wxwidgets
 
-Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). There is no library code yet. Only a [native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md), the [development plan](docs/plan.md), the [7GUIs comparison protocol](docs/research/comparison.md) and the shared [7GUIs domain rules](examples/7guis/README.md) exist so far.
+Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The build scripts and [native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md) work; the public API below is a design, not yet implemented. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
+
+With the [sibling ClojureNative checkout](docs/plan.md#tooling) in place, check wx header loading and UTF-8 conversion on Linux:
+
+```sh
+nix develop
+./dev smoke     # JIT
+./run smoke     # AOT, builds target/smoke
+./run-tests     # AOT under Xvfb
+```
 
 It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workflow, integer handles, plain-data values and the two programming styles, but uses wxWidgets concepts (sizers, event binding, deferred destruction) rather than recreating Qt's reflection. It has no Qt dependency and no shared backend abstraction.
 

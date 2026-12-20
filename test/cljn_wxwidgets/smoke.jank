@@ -1,0 +1,6 @@
+(ns cljn-wxwidgets.smoke
+  (:include "cljn_wxwidgets/native.hpp"))
+
+(defn -main [& _]
+  (when (= "ä" (cpp/.ToStdString (cpp/wxString.FromUTF8 "ä") cpp/wxConvUTF8))
+    (println "ok: wxWidgets headers")))
