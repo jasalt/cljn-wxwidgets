@@ -66,6 +66,17 @@ namespace wxtest {
   inline int key_left() { return WXK_LEFT; }
   inline int key_end() { return WXK_END; }
 
+  // Client size of the frame and the size of window id after a resize.
+  inline std::string sizes_after_resize(long frame, long id, int w, int h) {
+    auto *f = cljnwx::at(frame);
+    f->SetClientSize(w, h);
+    f->Layout();
+    auto fs = f->GetClientSize();
+    auto ws = cljnwx::at(id)->GetSize();
+    return std::to_string(fs.x) + "x" + std::to_string(fs.y) + " " +
+           std::to_string(ws.x) + "x" + std::to_string(ws.y);
+  }
+
   // Close as the window manager does; false when a handler vetoed.
   inline bool close(long id) { return cljnwx::at(id)->Close(); }
 }

@@ -254,10 +254,17 @@
 
 (swap! boxes assoc HBox :HBox VBox :VBox)
 
-(defn- layout-plan [owner seen node]
+(declare layout-plan)
+
+;; Separate fn: a recursive call inside mapv's closure trips ClojureNative codegen.
+(defn- layout-items [owner seen nodes fill?]
+  (mapv (fn [child] (layout-plan owner seen child fill?)) nodes))
+
+(defn- layout-plan [owner seen node & [fill?]]
   (let [box? (vector? node)
         opts (if box? (second node) (:layout (info node)))
-        {:keys [grow align padding gap] :or {grow 0 align :expand padding 0 gap 0}} opts]
+        ;; A lone child of a :fill box (the implicit wrapper) fills the owner.
+        {:keys [grow align padding gap] :or {grow (if fill? 1 0) align :expand padding 0 gap 0}} opts]
     (when-not (and (every? #(and (integer? %) (<= 0 % 2147483647)) [grow padding gap])
                    (#{:expand :center :start} align))
       (throw (ex-info "Invalid layout options" {:opts opts})))
@@ -266,7 +273,8 @@
              (let [[kind _ & nodes] node]
                (when-not (box-kind kind)
                  (throw (ex-info "Expected HBox or VBox" {})))
-               {:horizontal (= :HBox (box-kind kind)) :items (mapv #(layout-plan owner seen %) nodes)})
+               {:horizontal (= :HBox (box-kind kind))
+                :items (layout-items owner seen nodes (boolean (and (:fill (second node)) (= 1 (count nodes)))))})
              (do (when (or (not= owner (:parent (info node))) (@seen node))
                    (throw (ex-info "Invalid or repeated layout child" {:id node})))
                  (swap! seen conj node)

@@ -1,6 +1,8 @@
 (ns cljn-wxwidgets.mounted
   (:require [cljn-wxwidgets.core :as wx]
-            [cljn-wxwidgets.ui :as ui]))
+            [cljn-wxwidgets.ui :as ui]
+            [clojure.string :as str])
+  (:include "cljn_wxwidgets/events.hpp"))
 
 (defn- check [label ok]
   (when-not ok (println "mounted check failed:" label))
@@ -20,6 +22,18 @@
       (ui/unmount! app)
       (check "removed props reset" (and same (= [true false true] before) (= [false true false] after))))))
 
+(defn- lone-child-fills
+  "A Frame's single Panel fills the frame in both directions."
+  []
+  (let [app (ui/mount! nil (fn [] [wx/Frame {} [wx/Panel {}]]) {:watch []})
+        frame (ui/root app)
+        panel (first (wx/children frame))
+        sizes (cpp/wxtest.sizes_after_resize (cpp/cast cpp/long frame) (cpp/cast cpp/long panel)
+                                             (cpp/cast cpp/int 300) (cpp/cast cpp/int 200))
+        [outer inner] (str/split sizes #" ")]
+    (ui/unmount! app)
+    (check (str "lone child fills " sizes) (= outer inner))))
+
 (defn -main [& _]
   (let [n (atom 0) edits (atom 0) renders (atom 0) passed (atom false)
         view (fn [] (swap! renders inc)
@@ -33,7 +47,8 @@
                               (try
                                 (let [valid (and (check "coalesced, no echo"
                                                         (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
-                                                 (removed-props))]
+                                                 (removed-props)
+                                                 (lone-child-fills))]
                                   (ui/unmount! app)
                                   (reset! n 42)
                                   (reset! passed (and valid (check "unmount stops renders"

@@ -39,7 +39,7 @@
         (wx/destroy! child))
       (when (and t (or (seq children) (seq previous)) (or (not reuse?) (not= layout (:content old))))
         (wx/layout! id (if (and (= 1 (count layout)) (vector? (first layout)))
-                         (first layout) (into [:VBox {}] layout))))
+                         (first layout) (into [:VBox {:fill true}] layout))))
       {:id id :kind kind :opts opts :children (zipmap slots nodes) :content layout
        :owned (if id [id] (mapcat :owned nodes))
        :layout (or id (into [kind opts] layout))})))
