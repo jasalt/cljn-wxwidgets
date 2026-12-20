@@ -72,7 +72,7 @@ The host-wx route (Fedora `wxGTK-devel` with a ClojureNative binary patched to t
 
 ### Runtime notes
 
-`(deref p ms timeout-val)` returns `nil` instead of the value or `timeout-val` in this ClojureNative build, for both promises and futures (checked over nREPL 2026-12-20). Use `cljnwx::wait_for` for bounded waits. `Thread/sleep` does not resolve; use `wxMilliSleep`.
+`(deref p ms timeout-val)` returns `nil` instead of the value or `timeout-val` in this ClojureNative build, for both promises and futures (checked over nREPL 2026-12-20; local draft [`upstream-issues/2026-12-20-timed-deref`](upstream-issues/2026-12-20-timed-deref/README.md)). Use `cljnwx::wait_for` for bounded waits. `Thread/sleep` does not resolve; use `wxMilliSleep`.
 
 ## Phases
 

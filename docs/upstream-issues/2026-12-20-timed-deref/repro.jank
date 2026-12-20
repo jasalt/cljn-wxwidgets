@@ -1,0 +1,24 @@
+; Timed deref: (deref ref timeout-ms timeout-val).
+; Run: jank run repro.jank
+; Each line prints the result next to what Clojure returns.
+
+(defn show [label actual expected]
+  (println (if (= actual expected) "ok  " "FAIL") label
+           "=>" (pr-str actual) " expected" (pr-str expected)))
+
+(let [pending (promise)
+      delivered (promise)
+      done (future :done)
+      slow (future (deref (promise)))]   ; blocks forever
+  (deliver delivered :value)
+  @done
+  (show "pending promise, 50 ms     " (deref pending 50 :timeout) :timeout)
+  (show "delivered promise          " (deref delivered 50 :timeout) :value)
+  (show "completed future           " (deref done 50 :timeout) :done)
+  (show "running future, 50 ms      " (deref slow 50 :timeout) :timeout)
+  ; It also returns at once instead of waiting.
+  ;; current-time is what clojure.core/time uses (nanoseconds).
+  (let [start (#'clojure.core/current-time)
+        _ (deref pending 200 :timeout)
+        ms (quot (- (#'clojure.core/current-time) start) 1000000)]
+    (show "waits about 200 ms         " (>= ms 150) true)))
