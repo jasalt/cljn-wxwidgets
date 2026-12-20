@@ -45,6 +45,17 @@ namespace cljnwx {
   inline wxString text(std::string const &s) { return wxString::FromUTF8(s); }
   inline std::string utf8(wxString const &s) { return s.ToStdString(wxConvUTF8); }
 
+  // wx deletes its windows. cpp/new allocates GC storage, not C++ heap storage.
+  inline long frame(wxString const &title) {
+    return put(new wxFrame(nullptr, wxID_ANY, title));
+  }
+  inline long button(long parent, wxString const &label) {
+    return put(new wxButton(at(parent), wxID_ANY, label));
+  }
+  inline long field(long parent) {
+    return put(new wxTextCtrl(at(parent), wxID_ANY));
+  }
+
   // Never capture GC-managed objects in a wx callback.
   inline void dispatch(long id, char const *type, wxString const &value = {}) noexcept {
     try {

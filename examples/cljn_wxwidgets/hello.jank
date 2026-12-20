@@ -4,8 +4,8 @@
 
 (defn open! []
   (wx/gui (fn []
-            (let [w (cpp/new cpp/wxFrame cpp/nullptr (cpp/cast cpp/int -1) (cpp/wxString. "Hello"))]
-              (cpp/.Show w)
-              (cpp/cljnwx.put w)))))
+            (let [id (cpp/cljnwx.frame (cpp/wxString. "Hello"))]
+              (cpp/.Show (cpp/cljnwx.at id))
+              id))))
 
 (defn -main [& _] (wx/run! open!))

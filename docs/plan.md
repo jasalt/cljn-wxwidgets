@@ -26,6 +26,7 @@ Settled by the [native-boundary spike](research/spikes/2026-12-20-native-boundar
 
 - app startup (explicit `wxApp` instance), loop, quit and main-thread calls
 - the handle table, `id → wxWeakRef<wxWindow>`
+- constructors for objects that wx deletes. Use ordinary C++ `new` in the header, never `cpp/new`: the latter uses GC storage, and `Destroy()` on such a window aborts with `free(): invalid size`.
 - event binding and copying event fields to plain data
 - `wxString` and value conversions
 
