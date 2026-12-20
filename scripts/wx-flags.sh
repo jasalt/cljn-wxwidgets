@@ -2,6 +2,13 @@
 : "${JANK:?run inside nix develop}"
 : "${WX_CONFIG:?run inside nix develop}"
 
+# jank does not track transitive includes when reusing compiled modules.
+mkdir -p target
+if [[ ! -f target/.native.hpp ]] || ! cmp -s src/cljn_wxwidgets/native.hpp target/.native.hpp; then
+  rm -rf target/_cache
+  cp -f src/cljn_wxwidgets/native.hpp target/.native.hpp
+fi
+
 # wx-config emits separate lines for compiler and linker flags. jank takes
 # separate arguments for -I, -D and -L and doesn't accept -pthread.
 wx_output=$("$WX_CONFIG" --cxxflags --libs core,base)

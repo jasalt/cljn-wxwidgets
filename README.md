@@ -6,10 +6,14 @@ With the [sibling ClojureNative checkout](docs/plan.md#tooling) in place, check 
 
 ```sh
 nix develop
+./dev           # Hello window with nREPL (.nrepl-port)
+./run           # Hello window as a standalone AOT binary
 ./dev smoke     # JIT
 ./run smoke     # AOT, builds target/smoke
 ./run-tests     # AOT under Xvfb
 ```
+
+In `./dev`, close the last window and evaluate `(cljn-wxwidgets.hello/open!)` over nREPL to open another. `(cljn-wxwidgets.core/quit!)` exits the process. In `./run`, closing the last window exits.
 
 It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workflow, integer handles, plain-data values and the two programming styles, but uses wxWidgets concepts (sizers, event binding, deferred destruction) rather than recreating Qt's reflection. It has no Qt dependency and no shared backend abstraction.
 

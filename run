@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/wx-flags.sh
-name=${1:-smoke}
+name=${1:-hello}
 [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || { echo 'Expected a namespace suffix' >&2; exit 2; }
 "$JANK" "${flags[@]}" compile "cljn-wxwidgets.$name" --name "$name"
 if [[ ${2:-} != --build-only ]]; then

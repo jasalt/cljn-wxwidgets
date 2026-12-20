@@ -2,4 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/wx-flags.sh
-exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.${1:-smoke}"
+name=${1:-hello}
+case $name in
+  hello) name=dev-hello ;;
+esac
+exec "$JANK" "${flags[@]}" run-main "cljn-wxwidgets.$name"

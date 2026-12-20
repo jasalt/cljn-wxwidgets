@@ -1,0 +1,6 @@
+(ns cljn-wxwidgets.dev-hello
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.hello :as hello]
+            [jank.nrepl.server.core :as nrepl]))
+
+(defn -main [& _] (wx/run! hello/open! {:start-nrepl nrepl/background-main}))
