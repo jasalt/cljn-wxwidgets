@@ -1,0 +1,76 @@
+(ns cljn-wxwidgets.ui
+  (:require [cljn-wxwidgets.core :as wx]))
+
+(defn root [app] (:id (:tree @app)))
+
+(defn- update-props! [id old opts]
+  (doseq [event (keys (:on old)) :when (not (get (:on opts) event))]
+    (wx/off! id event))
+  (when (and (contains? opts :items) (not= (:items old) (:items opts)))
+    (wx/set! id :items (:items opts)))
+  (doseq [[k v] (dissoc opts :items :key :on :grow :align)
+          :when (or (not= v (get old k)) (#{:value :selection} k))]
+    (wx/set! id k v))
+  (doseq [[event f] (:on opts) :when (not= f (get-in old [:on event]))]
+    (wx/on! id event f)))
+
+(declare reconcile!)
+
+(defn- render-children [parent previous slots children]
+  (mapv (fn [slot child] (reconcile! parent (get previous slot) child)) slots children))
+
+(defn- reconcile! [parent old [ctor opts & children]]
+  (let [t (wx/widget-type ctor)
+        box? (or (= ctor wx/HBox) (= ctor wx/VBox))
+        kind (or t (when box? ctor))
+        reuse? (and old (= kind (:kind old)) (= (:key opts) (:key (:opts old))))]
+    (when-not kind (throw (ex-info "Unknown view constructor" {:ctor ctor})))
+    (when (and old (not reuse?))
+      (doseq [id (:owned old)] (wx/destroy! id)))
+    (let [id (when t (if reuse? (:id old) (if parent (ctor opts parent) (ctor opts))))
+          previous (when reuse? (:children old))
+          slots (mapv (fn [idx [_ o]] (if (contains? o :key) [:key (:key o)] [:pos idx])) (range (count children)) children)
+          _ (when-not (= (count slots) (count (set slots))) (throw (ex-info "Duplicate sibling key" {})))
+          _ (when (and t reuse?) (update-props! id (:opts old) opts))
+          nodes (render-children (or id parent) previous slots children)
+          layout (mapv :layout nodes)]
+      (doseq [[slot node] previous :when (not (some #{slot} slots)) child (:owned node)]
+        (wx/destroy! child))
+      (when (and t (or (seq children) (seq previous)) (or (not reuse?) (not= layout (:content old))))
+        (wx/layout! id (if (and (= 1 (count layout)) (vector? (first layout)))
+                         (first layout) (into [wx/VBox {}] layout))))
+      {:id id :kind kind :opts opts :children (zipmap slots nodes) :content layout
+       :owned (if id [id] (mapcat :owned nodes))
+       :layout (or id (into [ctor opts] layout))})))
+
+(defn unmount! [app]
+  (wx/gui (fn []
+            (let [{:keys [watch tree]} @app]
+              (reset! app {})
+              (doseq [a watch] (remove-watch a app))
+              (doseq [id (:owned tree) :when (wx/alive? id)] (wx/destroy! id))))))
+
+(defn- refresh! [app]
+  (when-let [{:keys [parent view tree queued]} (when (:view @app) @app)]
+    (reset! queued false)
+    (if (and tree (not (wx/alive? (:id tree))))
+      (unmount! app)
+      (let [next-tree (reconcile! parent tree (view))]
+        (swap! app assoc :tree next-tree)
+        (when (not= (:id tree) (:id next-tree))
+          (wx/on! (:id next-tree) :destroy
+                  (fn [{:keys [source]}]
+                    (when (= source (root app))
+                      (swap! app dissoc :tree)
+                      (unmount! app)))))))))
+
+(defn mount! [parent view {:keys [watch]}]
+  (wx/gui (fn []
+            (let [queued (atom false)
+                  app (atom {:parent parent :view view :watch watch :queued queued})]
+              (refresh! app)
+              (doseq [a watch]
+                (add-watch a app (fn [_ _ old new]
+                                   (when (and (not= old new) (compare-and-set! queued false true))
+                                     (wx/later! #(refresh! app))))))
+              app))))

@@ -21,7 +21,11 @@
     "job" (when-let [f (get-in @state [:jobs id])]
             (swap! state update :jobs dissoc id)
             (f))
-    "destroy" (do (swap! handlers dissoc id) (swap! widgets dissoc id) nil)
+    "destroy" (let [cleanup (get-in @handlers [id :destroy])]
+                (swap! handlers dissoc id)
+                (swap! widgets dissoc id)
+                (when cleanup (cleanup {:type :destroy :source id}))
+                nil)
     (let [type (keyword event)
           e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
                                           (= type :select) (assoc :value (parse-long value)))
@@ -71,6 +75,7 @@
          (when-not (get-in @widgets [id :bound event])
            (let [n (cpp/cast cpp/long id)]
              (case event
+               :destroy nil
                :click (cpp/cljnwx.bind_click n)
                :edit (cpp/cljnwx.bind_edit n)
                :select (cpp/cljnwx.bind_select n)

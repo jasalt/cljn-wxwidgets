@@ -1,0 +1,20 @@
+(ns cljn-wxwidgets.mounted
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]))
+
+(defn -main [& _]
+  (let [n (atom 0) renders (atom 0) passed (atom false)
+        view (fn [] (swap! renders inc)
+               [wx/Frame {} [wx/HBox {} [wx/TextCtrl {:key :text :value (str @n)}]]])]
+    (wx/run! (fn []
+               (let [app (ui/mount! nil view {:watch [n]})
+                     field (first (wx/children (ui/root app)))]
+                 (reset! n 1)
+                 (reset! n 2)
+                 (wx/later! (fn []
+                              (try
+                                (reset! passed (and (= 2 @renders) (= "2" (wx/get field :value))))
+                                (ui/unmount! app)
+                                (finally (wx/quit!)))))))
+             {:keep-alive? true})
+    (when @passed (println "ok: mounted"))))
