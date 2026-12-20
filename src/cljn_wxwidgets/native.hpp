@@ -1,3 +1,74 @@
 #pragma once
 
 #include <wx/wx.h>
+#include <wx/weakref.h>
+#include <jank/runtime/context.hpp>
+#include <jank/runtime/core.hpp>
+#include <jank/runtime/obj/promise.hpp>
+#include <chrono>
+#include <unordered_map>
+
+namespace cljnwx {
+  using jank::runtime::object_ref;
+  using jank::runtime::make_box;
+
+  inline bool init(bool dev) {
+    static int argc = 1;
+    static char name[] = "cljn-wxwidgets";
+    static char *argv[] = {name, nullptr};
+    if (wxTheApp || !wxIsMainThread()) return false;
+    wxApp::SetInstance(new wxApp());
+    if (!wxEntryStart(argc, argv) || !wxTheApp->CallOnInit()) return false;
+    wxTheApp->SetExitOnFrameDelete(!dev);
+    return true;
+  }
+  inline void loop() { wxTheApp->OnRun(); }
+  inline void quit() { wxTheApp->ExitMainLoop(); }
+  inline bool main_thread() { return wxIsMainThread(); }
+
+  // Main thread only. IDs are never reused, even after deferred deletion.
+  inline std::unordered_map<long, wxWeakRef<wxWindow>> windows;
+  inline long put(wxWindow *window) {
+    static long last = 0;
+    windows[++last] = window;
+    return last;
+  }
+  inline wxWindow *at(long id) {
+    auto it = windows.find(id);
+    return it == windows.end() ? nullptr : it->second.get();
+  }
+  inline bool alive(long id) { return at(id) != nullptr; }
+  inline wxString text(std::string const &s) { return wxString::FromUTF8(s); }
+  inline std::string utf8(wxString const &s) { return s.ToStdString(wxConvUTF8); }
+
+  // Never capture GC-managed objects in a wx callback.
+  inline void dispatch(long id, char const *type, wxString const &value = {}) noexcept {
+    try {
+      auto v = jank::runtime::__rt_ctx->find_var("cljn-wxwidgets.core", "dispatch!");
+      v->deref().call(make_box(id), make_box(type), make_box(utf8(value).c_str()));
+    } catch (...) {
+      std::fprintf(stderr, "cljn-wxwidgets: callback %s on %ld failed\n", type, id);
+    }
+  }
+  inline void bind_click(long id) {
+    at(id)->Bind(wxEVT_BUTTON, [id](wxCommandEvent &) { dispatch(id, "click"); });
+  }
+  inline void bind_edit(long id) {
+    at(id)->Bind(wxEVT_TEXT, [id](wxCommandEvent &e) { dispatch(id, "edit", e.GetString()); });
+  }
+  inline void post(long id) {
+    wxTheApp->CallAfter([id] { dispatch(id, "job"); });
+  }
+
+  // ClojureNative's deref doesn't yet take a deadline.
+  inline object_ref wait_for(object_ref value, long ms, object_ref timeout) {
+    using namespace jank::runtime;
+    auto p = expect_object<obj::promise>(value);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    auto state = p->state.wlock();
+    bool ready = p->sync.wait_until(state.as_lock(), deadline, [&] {
+      return state->status == obj::promise_status::ready;
+    });
+    return ready ? state->val : timeout;
+  }
+}
