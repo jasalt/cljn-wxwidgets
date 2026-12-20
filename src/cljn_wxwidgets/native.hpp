@@ -52,6 +52,8 @@ namespace cljnwx {
   inline long button(long parent, wxString const &label) {
     return put(new wxButton(at(parent), wxID_ANY, label));
   }
+  inline long panel(long parent) { return put(new wxPanel(at(parent))); }
+  inline long label(long parent) { return put(new wxStaticText(at(parent), wxID_ANY, "")); }
   inline long field(long parent) {
     return put(new wxTextCtrl(at(parent), wxID_ANY));
   }

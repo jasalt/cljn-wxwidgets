@@ -172,3 +172,15 @@
 
 (defwidget Frame "Create a top-level window and return its handle." [opts]
   (register! (cpp/cljnwx.frame (cpp/wxString. "")) :Frame nil opts))
+
+(defwidget Panel "Create a child container." [opts parent]
+  (register! (cpp/cljnwx.panel (cpp/cast cpp/long (live! parent))) :Panel parent opts))
+
+(defwidget StaticText "Create a label." [opts parent]
+  (register! (cpp/cljnwx.label (cpp/cast cpp/long (live! parent))) :StaticText parent opts))
+
+(defwidget Button "Create a push button." [opts parent]
+  (register! (cpp/cljnwx.button (cpp/cast cpp/long (live! parent)) (cpp/wxString. "")) :Button parent opts))
+
+(defwidget TextCtrl "Create a text field. Application writes do not fire :edit." [opts parent]
+  (register! (cpp/cljnwx.field (cpp/cast cpp/long (live! parent))) :TextCtrl parent opts))
