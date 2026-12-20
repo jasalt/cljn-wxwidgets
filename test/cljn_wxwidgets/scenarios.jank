@@ -1,0 +1,143 @@
+(ns cljn-wxwidgets.scenarios
+  "docs/research/comparison.md scenarios for Counter, Temperature Converter
+   and Flight Booker in both styles, driven by native wx input only."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [handles.counter :as hc]
+            [mounted.counter :as mc]
+            [handles.temperature :as ht]
+            [mounted.temperature :as mt]
+            [handles.flight :as hf]
+            [mounted.flight :as mf])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok (swap! failures conj label) (println "scenario check failed:" label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- click [id] (cpp/wxtest.click (n id)))
+(defn- edit [id s] (cpp/wxtest.edit (n id) s))
+(defn- select [id i] (cpp/wxtest.select (n id) (cpp/cast cpp/int i)))
+
+(defn- widgets
+  "Descendants of frame in creation order, by widget type."
+  [frame]
+  (let [all (loop [todo [frame] out []]
+              (if-let [[id & more] (seq todo)]
+                (recur (into (vec more) (wx/children id)) (conj out id))
+                out))]
+    (group-by #(:type (wx/info %)) (sort all))))
+
+(defn- settle
+  "Run f after queued mounted refreshes have been processed."
+  [f]
+  (wx/later! (fn [] (wx/later! f))))
+
+;; Counter: one transition per click; a replaced handler keeps window and count.
+(defn- counter [style frame n-atom k]
+  (let [{[field] :TextCtrl [button] :Button} (widgets frame)]
+    (reset! n-atom 0)
+    (settle
+     (fn []
+       (wx/set! field :value "0")
+       (dotimes [_ 3] (click button))
+       (settle
+        (fn []
+          (check [style :counter :clicks] (= "3" (wx/get field :value)))
+          (wx/on! button :click (fn [_] (swap! n-atom + 10)
+                                  (when (= style :handles) (wx/set! field :value (str @n-atom)))))
+          (click button)
+          (settle
+           (fn []
+             (check [style :counter :replaced] (and (= 13 @n-atom) (= "13" (wx/get field :value))
+                                                    (wx/alive? frame) (wx/alive? field)))
+             (wx/destroy! frame)
+             (k)))))))))
+
+;; Temperature: both directions, partial and mid-string input kept with caret,
+;; peer follows only numbers, no edit echo.
+(defn- temperature [style frame k]
+  (let [{[c f] :TextCtrl} (widgets frame)
+        edits (atom 0)
+        dispatch wx/dispatch!]
+    ;; Count every native edit delivery, whichever handler is bound.
+    (alter-var-root #'wx/dispatch! (constantly (fn [id event value]
+                                                 (when (= "edit" event) (swap! edits inc))
+                                                 (dispatch id event value))))
+    (edit c "100")
+    (settle
+     (fn []
+       (check [style :temperature :c->f] (= ["100" "212"] [(wx/get c :value) (wx/get f :value)]))
+       (edit f "-")
+       (settle
+        (fn []
+          (check [style :temperature :partial] (= ["100" "-"] [(wx/get c :value) (wx/get f :value)]))
+          (edit f "32")
+          (settle
+           (fn []
+             (check [style :temperature :f->c] (= ["0" "32"] [(wx/get c :value) (wx/get f :value)]))
+             (reset! edits 0)
+             (edit c "10")
+             (cpp/wxtest.caret (n c) (cpp/cast cpp/long 1))
+             (cpp/wxtest.type (n c) "5")
+             (settle
+              (fn []
+                (check [style :temperature :mid-string]
+                       (= ["150" "302" 2] [(wx/get c :value) (wx/get f :value) (cpp/wxtest.caret_at (n c))]))
+                (check [style :temperature :no-echo] (= 2 @edits))
+                (alter-var-root #'wx/dispatch! (constantly dispatch))
+                (wx/destroy! frame)
+                (k)))))))))))
+
+;; Flight: raw input kept, validation and enablement agree, one booking using
+;; the clicked snapshot.
+(defn- flight [style frame k]
+  (let [{[kind] :Choice [start end] :TextCtrl [book] :Button [message] :StaticText} (widgets frame)
+        state (fn [] {:start (wx/get start :value) :start-bad (wx/get start :invalid)
+                      :end-on (wx/get end :enabled) :end-bad (wx/get end :invalid)
+                      :book (wx/get book :enabled)})]
+    (check [style :flight :initial] (= {:start "27.03.2014" :start-bad false :end-on false :end-bad false :book true} (state)))
+    (select kind 1)
+    (edit start "31.02.2014")
+    (settle
+     (fn []
+       (check [style :flight :invalid] (= {:start "31.02.2014" :start-bad true :end-on true :end-bad false :book false} (state)))
+       (edit start "28.03.2014")
+       (settle
+        (fn []
+          (check [style :flight :reversed] (= {:start "28.03.2014" :start-bad false :end-on true :end-bad false :book false} (state)))
+          (edit end "29.03.2014")
+          (settle
+           (fn []
+             (check [style :flight :repaired] (:book (state)))
+             (click book)
+             (edit end "x")
+             (settle
+              (fn []
+                (check [style :flight :booked]
+                       (= "You have booked a return flight from 28.03.2014 to 29.03.2014." (wx/get message :label)))
+                (check [style :flight :after] (= {:start "28.03.2014" :start-bad false :end-on true :end-bad true :book false} (state)))
+                (select kind 0)
+                (settle
+                 (fn []
+                   (check [style :flight :one-way] (= [false true] [(wx/get end :enabled) (wx/get book :enabled)]))
+                   (wx/destroy! frame)
+                   (k)))))))))))))
+
+(defn- run-all [done]
+  (let [steps [#(counter :handles (hc/open!) hc/n %)
+               #(counter :mounted (mc/open!) mc/n %)
+               #(temperature :handles (ht/open!) %)
+               #(temperature :mounted (mt/open!) %)
+               #(flight :handles (hf/open!) %)
+               #(flight :mounted (mf/open!) %)]]
+    ((reduce (fn [k step] #(step k)) done (reverse steps)))))
+
+(defn -main [& _]
+  (let [done (atom false)]
+    (wx/run! (fn [] (wx/later! (fn [] (run-all (fn [] (reset! done true) (wx/quit!))))))
+             {:keep-alive? true})
+    (when (and @done (empty? @failures)) (println "ok: scenarios"))))
