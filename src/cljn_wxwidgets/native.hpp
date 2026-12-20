@@ -57,13 +57,29 @@ namespace cljnwx {
   }
 
   // Never capture GC-managed objects in a wx callback.
-  inline void dispatch(long id, char const *type, wxString const &value = {}) noexcept {
+  inline bool dispatch(long id, char const *type, wxString const &value = {}) noexcept {
     try {
       auto v = jank::runtime::__rt_ctx->find_var("cljn-wxwidgets.core", "dispatch!");
-      v->deref().call(make_box(id), make_box(type), make_box(utf8(value).c_str()));
+      auto result = v->deref().call(make_box(id), make_box(type), make_box(utf8(value).c_str()));
+      return result == jank::runtime::jank_true;
     } catch (...) {
       std::fprintf(stderr, "cljn-wxwidgets: callback %s on %ld failed\n", type, id);
+      return false;
     }
+  }
+  inline void watch_destroy(long id) {
+    at(id)->Bind(wxEVT_DESTROY, [id](wxWindowDestroyEvent &e) {
+      e.Skip();
+      if (e.GetEventObject() != at(id)) return;
+      dispatch(id, "destroy");
+      windows().erase(id);
+    });
+  }
+  inline void bind_close(long id) {
+    at(id)->Bind(wxEVT_CLOSE_WINDOW, [id](wxCloseEvent &e) {
+      if (dispatch(id, "close") && e.CanVeto()) e.Veto();
+      else e.Skip();
+    });
   }
   inline void bind_click(long id) {
     at(id)->Bind(wxEVT_BUTTON, [id](wxCommandEvent &) { dispatch(id, "click"); });

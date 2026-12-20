@@ -6,14 +6,30 @@
 
 (defonce ^:private handlers (atom {}))
 
+(defonce ^:private widgets (atom {}))
+
+(def ^:dynamic *delivery* nil)
+
+(defn veto! [event]
+  (when-not (and (cpp/cljnwx.main_thread) (= :close (:type event))
+                 (identical? event (:event *delivery*)))
+    (throw (ex-info "veto! requires the active close event" {})))
+  (reset! (:veto *delivery*) true))
+
 (defn dispatch! [id event value]
-  (if (= event "job")
-    (when-let [f (get-in @state [:jobs id])]
-      (swap! state update :jobs dissoc id)
-      (f))
-    (let [type (keyword event)]
-      (when-let [handler (clojure.core/get @handlers [id type])]
-        (handler (cond-> {:type type :source id} (= type :edit) (assoc :value value)))))))
+  (case event
+    "job" (when-let [f (get-in @state [:jobs id])]
+            (swap! state update :jobs dissoc id)
+            (f))
+    "destroy" (do (swap! handlers dissoc id) (swap! widgets dissoc id) nil)
+    (let [type (keyword event)
+          e (cond-> {:type type :source id} (= type :edit) (assoc :value value))
+          veto (atom false)]
+      (when-let [handler (get-in @handlers [id type])]
+        (binding [*delivery* {:event e :veto veto}]
+          (try (handler e)
+               (catch cpp/jank.runtime.object_ref err (println "wx handler failed" e err)))))
+      @veto)))
 
 (defn later! [f]
   (let [id (:last (swap! state
@@ -43,9 +59,27 @@
          (do (swap! state update :jobs dissoc id)
              (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))))))))
 
-(defn listen! [id type f]
-  (swap! handlers assoc [id type] f)
+(defn- live! [id]
+  (when-not (and (integer? id) (cpp/cljnwx.alive (cpp/cast cpp/long id)))
+    (throw (ex-info "Dead or unknown window handle" {:id id})))
   id)
+
+(defn on! [id event f]
+  (gui (fn []
+         (live! id)
+         (when-not (get-in @widgets [id :bound event])
+           (let [n (cpp/cast cpp/long id)]
+             (case event
+               :click (cpp/cljnwx.bind_click n)
+               :edit (cpp/cljnwx.bind_edit n)
+               :close (cpp/cljnwx.bind_close n)
+               (throw (ex-info "Unknown event" {:event event}))))
+           (swap! widgets assoc-in [id :bound event] true))
+         (swap! handlers assoc-in [id event] f)
+         id)))
+
+(defn off! [id event]
+  (gui (fn [] (live! id) (swap! handlers update id dissoc event) id)))
 
 (defn quit! [] (gui #(cpp/cljnwx.quit)))
 
