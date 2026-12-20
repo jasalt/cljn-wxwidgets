@@ -1,0 +1,67 @@
+(ns handles.circles
+  "Circle Drawer, imperative. The history (domain.circles) is one atom; the
+   canvas paints from it and Undo/Redo are refreshed after every change.
+   Right-click opens a native popup menu; the diameter dialog previews
+   live and commits once, when it closes."
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.circles :as circles]))
+
+(defn adjust-dialog!
+  "Open the diameter editor for circle c, owned by window owner."
+  [owner {:keys [x y d]} preview! finish!]
+  (let [dialog (wx/Dialog {:title "Adjust diameter"} owner)
+        slider (wx/Slider {:min circles/min-diameter :max circles/max-diameter :value d
+                           :min-size [240 -1]} dialog)]
+    (wx/layout! dialog (wx/VBox {:gap 8 :padding 12}
+                                (wx/StaticText {:label (str "Adjust diameter of circle at ("
+                                                            (long x) ", " (long y) ").")} dialog)
+                                slider))
+    (wx/on! slider :change #(preview! (:value %)))
+    (wx/on! dialog :destroy (fn [_] (finish!)))
+    (wx/show! dialog)
+    dialog))
+
+(defn open!
+  "initial: the history to start from, e.g. circles/continuous."
+  ([] (open! circles/initial))
+  ([initial]
+   (let [history (atom initial)
+         frame (wx/Frame {:title "Circle Drawer"})
+         panel (wx/Panel {} frame)
+         undo (wx/Button {:label "Undo"} panel)
+         redo (wx/Button {:label "Redo"} panel)
+         canvas (wx/Canvas {:min-size [400 300] :grow 1} panel)
+         refresh! (fn []
+                    (wx/set! undo :enabled (boolean (circles/can-undo? @history)))
+                    (wx/set! redo :enabled (boolean (circles/can-redo? @history)))
+                    (wx/repaint! canvas))
+         change! (fn [f & args] (apply swap! history f args) (refresh!))]
+     (wx/layout! panel (wx/VBox {:gap 8 :padding 8}
+                                (wx/HBox {:align :center :gap 8} undo redo)
+                                canvas))
+     (wx/on! canvas :paint (fn [_] (wx/paint! (circles/draw-commands @history))))
+     (wx/on! canvas :motion
+             (fn [{:keys [x y]}]
+               (let [[old new] (swap-vals! history circles/hover x y)]
+                 (when (or (:drag new) (not= (:selected old) (:selected new)))
+                   (wx/repaint! canvas)))))
+     (wx/on! canvas :leave (fn [_] (change! circles/leave)))
+     (wx/on! canvas :key-down (fn [{:keys [key]}] (when (= :escape key) (change! circles/cancel-drag))))
+     (wx/on! canvas :mouse-up (fn [{:keys [button]}] (when (= :left button) (change! circles/release))))
+     (wx/on! canvas :mouse-down
+             (fn [{:keys [x y button]}]
+               (case button
+                 :left (change! circles/press x y)
+                 :right (when-let [id (circles/menu-target @history x y)]
+                          (when (= 0 (wx/popup-menu! canvas x y ["Adjust diameter..."]))
+                            (change! circles/start-adjust id)  ; Undo/Redo off while previewing
+                            (adjust-dialog! frame (circles/find-circle @history id)
+                                            #(change! circles/preview-diameter %)
+                                            #(when (wx/alive? frame) (change! circles/finish-adjust)))))
+                 nil)))
+     (wx/on! undo :click (fn [_] (change! circles/undo)))
+     (wx/on! redo :click (fn [_] (change! circles/redo)))
+     (refresh!)
+     (wx/show! frame))))
+
+(defn -main [& _] (wx/run! open!))

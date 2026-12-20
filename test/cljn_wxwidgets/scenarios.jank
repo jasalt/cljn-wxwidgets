@@ -12,7 +12,9 @@
             [handles.timer :as htm]
             [mounted.timer :as mtm]
             [handles.crud :as hcr]
-            [mounted.crud :as mcr])
+            [mounted.crud :as mcr]
+            [handles.circles :as hci]
+            [mounted.circles :as mci])
   (:include "cljn_wxwidgets/events.hpp"))
 
 (def failures (atom []))
@@ -246,6 +248,73 @@
                                   (wx/destroy! frame)
                                   (k)))))))))))))))))))))))
 
+;; Circle Drawer: overlapping circles, hit the nearest, resize through the
+;; dialog with many slider moves, undo/redo. Checks the hit target, live
+;; preview, one history entry per accepted resize and repaint correctness,
+;; through rendered pixels and button states only.
+(defn- circles [style frame k]
+  (let [{[canvas] :Canvas [undo redo] :Button} (widgets frame)
+        mouse (fn [kind button x y] (cpp/wxtest.mouse (n canvas) kind button (cpp/cast cpp/int x) (cpp/cast cpp/int y)))
+        click-at (fn [x y] (mouse "down" "left" x y) (mouse "up" "left" x y))
+        px (fn [x y]
+             (cpp/wxtest.render (n canvas) (cpp/cast cpp/int 400) (cpp/cast cpp/int 300))
+             (cpp/wxtest.pixel (cpp/cast cpp/int x) (cpp/cast cpp/int y)))
+        ;; The outline's pixel at the edge facing away from the other circle
+        ;; (side -1 left, 1 right): black when drawn, white when absent.
+        ring (fn [cx cy d side]
+               (let [e (+ cx (* side (quot d 2)))
+                     seen (set (map #(px % cy) [(dec e) e (inc e)]))]
+                 (cond (seen "#000000") "#000000" (= #{"#ffffff"} seen) "#ffffff" :else seen)))
+        undos (fn [] (loop [i 0] (if (and (< i 20) (wx/get undo :enabled))
+                                   (do (click undo) (cpp/wxtest.pump (cpp/cast cpp/long 50)) (recur (inc i))) i)))
+        dialogs (fn [] (filter #(= :Dialog (:type (wx/info %))) (wx/children frame)))
+        menu (atom [])]
+    (click-at 100 100)
+    (click-at 120 100)
+    (settle
+     (fn []
+       (check [style :circles :drawn] (= ["#000000" "#000000"] [(ring 100 100 30 -1) (ring 120 100 30 1)]))
+       ;; Overlap at x=110: both contain it, the right one is nearer to 112.
+       (with-redefs [wx/popup-menu! (fn [id x y items] (swap! menu conj [id x y items]) 0)]
+         (mouse "down" "right" 112 100))
+       (settle
+        (fn []
+          (check [style :circles :menu] (= [[canvas 112 100 ["Adjust diameter..."]]] @menu))
+          (let [[dialog] (dialogs)
+                [slider] (when dialog (filter #(= :Slider (:type (wx/info %))) (wx/children dialog)))]
+            (check [style :circles :dialog-open] (and dialog slider (= 30 (wx/get slider :value))))
+            (check [style :circles :no-undo-while-previewing] (not (wx/get undo :enabled)))
+            (doseq [d (range 32 51 2)] (cpp/wxtest.slide (n slider) (cpp/cast cpp/int d)))
+            (settle
+             (fn []
+               ;; Preview: the nearer (right) circle grows, the other does not.
+               (check [style :circles :preview] (= ["#000000" "#000000"] [(ring 120 100 50 1) (ring 100 100 30 -1)]))
+               (check [style :circles :old-outline-gone] (not= "#000000" (ring 120 100 30 1)))
+               (check [style :circles :left-unchanged] (= "#ffffff" (px 100 60)))
+               (cpp/wxtest.close (n dialog))
+               (cpp/wxtest.pump (cpp/cast cpp/long 100))
+               (settle
+                (fn []
+                  (check [style :circles :dialog-closed] (empty? (dialogs)))
+                  (check [style :circles :committed] (= "#000000" (ring 120 100 50 1)))
+                  ;; One undo per accepted change: two circles and one resize.
+                  (check [style :circles :undo-enabled] (wx/get undo :enabled))
+                  (click undo)
+                  (settle
+                   (fn []
+                     (check [style :circles :undo-resize] (= ["#000000" "#ffffff"] [(ring 120 100 30 1) (ring 120 100 50 1)]))
+                     (click redo)
+                     (settle
+                      (fn []
+                        (check [style :circles :redo-resize] (= "#000000" (ring 120 100 50 1)))
+                        (check [style :circles :three-steps] (= 3 (undos)))
+                        (settle
+                         (fn []
+                           (check [style :circles :all-undone] (= "#ffffff" (ring 100 100 30 -1)))
+                           (check [style :circles :redo-enabled] (wx/get redo :enabled))
+                           (wx/destroy! frame)
+                           (k))))))))))))))))))
+
 (defn- run-all [done]
   (let [steps [#(counter :handles (hc/open!) hc/n %)
                #(counter :mounted (mc/open!) mc/n %)
@@ -256,7 +325,9 @@
                #(timer :handles htm/open! %)
                #(timer :mounted mtm/open! %)
                #(crud :handles (hcr/open!) %)
-               #(crud :mounted (mcr/open!) %)]]
+               #(crud :mounted (mcr/open!) %)
+               #(circles :handles (hci/open!) %)
+               #(circles :mounted (mci/open!) %)]]
     ((reduce (fn [k step] #(step k)) done (reverse steps)))))
 
 (defn -main [& _]

@@ -9,6 +9,10 @@ Target: all [seven tasks](https://eugenkiss.github.io/7guis/tasks) in both `hand
 ```
  See the [comparison protocol](../../docs/research/comparison.md).
 
+## Circle Drawer
+
+Both versions paint `domain.circles/draw-commands` in a `Canvas` `:paint` handler and open the diameter dialog from a native popup menu. The dialog is modeless: the slider previews the diameter live, and closing the dialog commits it as one undo step. The mounted version mounts the dialog separately, with a view that returns `nil` when no preview is active. Painting is not a property, so it repaints from a watch on the history.
+
 ## Timer clock
 
 Both Timer variants measure elapsed time with `support/clock.jank` (`std::chrono::steady_clock`, copied from `cljn-qt`), because a tick is only a wakeup. `open!` takes an optional clock, so `test/cljn_wxwidgets/scenarios.jank` checks elapsed time and progress at fixed fake timestamps.

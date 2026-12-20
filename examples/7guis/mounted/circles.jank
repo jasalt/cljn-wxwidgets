@@ -1,0 +1,64 @@
+(ns mounted.circles
+  "Circle Drawer, mounted: one atom holds the history; the view derives
+   Undo/Redo enablement and, while a diameter is previewed, the dialog. The
+   canvas is repainted by a watch, because painting is not a property.
+   Closing the dialog commits the preview as one undoable step."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.circles :as circles]))
+
+(defn- canvas-handlers [history]
+  {:paint (fn [_] (wx/paint! (circles/draw-commands @history)))
+   :motion (fn [{:keys [x y]}] (swap! history circles/hover x y))
+   :leave (fn [_] (swap! history circles/leave))
+   :key-down (fn [{:keys [key]}] (when (= :escape key) (swap! history circles/cancel-drag)))
+   :mouse-up (fn [{:keys [button]}] (when (= :left button) (swap! history circles/release)))
+   :mouse-down (fn [{:keys [x y button source]}]
+                 (case button
+                   :left (swap! history circles/press x y)
+                   :right (when-let [id (circles/menu-target @history x y)]
+                            (when (= 0 (wx/popup-menu! source x y ["Adjust diameter..."]))
+                              (swap! history circles/start-adjust id)))
+                   nil))})
+
+(defn- dialog-view [history]
+  (let [{:keys [id d]} (:preview @history)
+        {:keys [x y]} (circles/find-circle @history id)]
+    [wx/Dialog {:key [:adjust id] :title "Adjust diameter"
+                ;; The user closing it commits the preview; the view then drops it.
+                :on {:close (fn [e] (wx/veto! e) (swap! history circles/finish-adjust))}}
+     [wx/VBox {:gap 8 :padding 12}
+      [wx/StaticText {:label (str "Adjust diameter of circle at (" (long x) ", " (long y) ").")}]
+      [wx/Slider {:min circles/min-diameter :max circles/max-diameter :value d :min-size [240 -1]
+                  :on {:change #(swap! history circles/preview-diameter (:value %))}}]]]))
+
+(defn view [history handlers]
+  (let [h @history]
+    [wx/Frame {:title "Circle Drawer"}
+     [wx/Panel {}
+      [wx/VBox {:gap 8 :padding 8}
+       [wx/HBox {:align :center :gap 8}
+        [wx/Button {:label "Undo" :enabled (boolean (circles/can-undo? h))
+                    :on {:click (fn [_] (swap! history circles/undo))}}]
+        [wx/Button {:label "Redo" :enabled (boolean (circles/can-redo? h))
+                    :on {:click (fn [_] (swap! history circles/redo))}}]]
+       [wx/Canvas {:key :canvas :min-size [400 300] :grow 1 :on handlers}]]]]))
+
+(defn open!
+  ([] (open! circles/initial))
+  ([initial]
+   (let [history (atom initial)
+         handlers (canvas-handlers history)
+         app (ui/mount! nil #(view history handlers) {:watch [history]})
+         frame (ui/root app)
+         canvas (last (sort (wx/children (first (wx/children frame)))))
+         ;; The dialog is a separate top-level mount, present while previewing.
+         dialog (ui/mount! frame #(when (:preview @history) (dialog-view history)) {:watch [history]})]
+     (add-watch history ::repaint
+                (fn [_ _ old new]
+                  (when (and (not= (circles/draw-commands old) (circles/draw-commands new)) (wx/alive? canvas))
+                    (wx/later! #(when (wx/alive? canvas) (wx/repaint! canvas))))))
+     (wx/on! frame :destroy (fn [_] (remove-watch history ::repaint) (ui/unmount! dialog)))
+     (wx/show! frame))))
+
+(defn -main [& _] (wx/run! open!))

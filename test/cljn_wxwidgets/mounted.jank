@@ -22,6 +22,26 @@
       (ui/unmount! app)
       (check "removed props reset" (and same (= [true false true] before) (= [false true false] after))))))
 
+(defn- nil-view
+  "A view returning nil destroys its widgets but keeps the mount, which
+   renders again when the view returns a tree."
+  []
+  (let [frame (wx/Frame {})
+        open (atom true)
+        app (ui/mount! frame #(when @open [wx/Dialog {:title "d"}]) {:watch []})
+        first-root (ui/root app)]
+    (reset! open false)
+    (#'ui/refresh! app)
+    ;; Top-level windows are destroyed when wx next idles.
+    (cpp/wxtest.pump (cpp/cast cpp/long 100))
+    (let [gone (check "nil view destroys the root" (and (not (wx/alive? first-root)) (nil? (ui/root app))))
+          _ (reset! open true)
+          _ (#'ui/refresh! app)
+          again (check "mount renders again"
+                       (and (ui/root app) (wx/alive? (ui/root app)) (not= first-root (ui/root app))))]
+      (wx/destroy! frame)
+      (and gone again))))
+
 (defn- lone-child-fills
   "A Frame's single Panel fills the frame in both directions."
   []
@@ -67,7 +87,7 @@
                                 (let [valid (and (check "coalesced, no echo"
                                                         (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
                                                  (removed-props)
-                                                 (lone-child-fills)
+                                                 (lone-child-fills) (nil-view)
                                                  (controlled-value))]
                                   (ui/unmount! app)
                                   (reset! n 42)

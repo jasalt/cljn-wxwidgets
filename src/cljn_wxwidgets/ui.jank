@@ -53,19 +53,27 @@
               (doseq [a watch] (remove-watch a app))
               (doseq [id (:owned tree) :when (wx/alive? id)] (wx/destroy! id))))))
 
-(defn- refresh! [app]
+(defn- refresh!
+  "Render the view again. A view may return nil: its widgets are destroyed
+   and the mount stays, rendering again on the next change. A root the
+   user destroys (closing a window) ends the mount."
+  [app]
   (when-let [{:keys [parent view tree queued]} (when (:view @app) @app)]
     (reset! queued false)
     (if (and tree (not (wx/alive? (:id tree))))
       (unmount! app)
-      (let [next-tree (reconcile! parent tree (view))]
-        (swap! app assoc :tree next-tree)
-        (when (not= (:id tree) (:id next-tree))
-          (wx/on! (:id next-tree) :destroy
-                  (fn [{:keys [source]}]
-                    (when (= source (root app))
-                      (swap! app dissoc :tree)
-                      (unmount! app)))))))))
+      (let [desc (view)]
+        (if (nil? desc)
+          (do (swap! app dissoc :tree)
+              (doseq [id (:owned tree) :when (wx/alive? id)] (wx/destroy! id)))
+          (let [next-tree (reconcile! parent tree desc)]
+            (swap! app assoc :tree next-tree)
+            (when (not= (:id tree) (:id next-tree))
+              (wx/on! (:id next-tree) :destroy
+                      (fn [{:keys [source]}]
+                        (when (= source (root app))
+                          (swap! app dissoc :tree)
+                          (unmount! app)))))))))))
 
 (defn mount! [parent view {:keys [watch]}]
   (wx/gui (fn []
