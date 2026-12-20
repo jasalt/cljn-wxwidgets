@@ -1,6 +1,8 @@
 # Downcasting a C++ base pointer from ClojureNative
 
-Status: local draft, not filed. Overlaps the earlier unfiled draft [`jankyard/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast`](../../../../jankyard/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast/README.md) (same bug with a toolkit-free repro, plus two enum cases). File one issue, not two: use that draft's repro and add the wx context, the `void*` hazard and the proposal below.
+Status (2026-12-20): **local only**. Publication explicitly deferred by the project owner. Do not file an issue or open a PR.
+
+Overlaps the earlier unfiled draft [`jankyard/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast`](../../../../jankyard/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast/README.md) (same bug with a toolkit-free repro, plus two enum cases). These are one report: the [toolkit-free reproduction](../../../../jankyard/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast/repro.jank) covers `shape*` → `circle*`, `int` → `weight` and scoped `perms` → `int`. The wx case below adds a secondary base, where losing the pointer adjustment gives a silently wrong result.
 
 Duplicate check, 2026-12-20, `clojurenative/clojurenative` issues and PRs searched for "cast", "downcast", "dynamic_cast", "static_cast": no match. Related, closed: #482 (`void*` to `char*`), #656 (`cpp/unsafe-cast`), #659 (`cpp/cast` robustness), #1147 (`nullptr` to array).
 
