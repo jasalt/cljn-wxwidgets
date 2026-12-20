@@ -28,7 +28,7 @@ Settled by the [native-boundary spike](research/spikes/2026-12-20-native-boundar
 - the handle table, `id → wxWeakRef<wxWindow>`
 - event binding and copying event fields to plain data
 - `wxString` and value conversions
-- one downcast helper per supported widget type, since ClojureNative cannot cast `wxWindow*`
+- one downcast helper per supported widget type, since ClojureNative cannot cast `wxWindow*`. This goes away if `cpp/cast` gains `static_cast` semantics upstream ([draft](upstream-issues/2026-12-20-cpp-downcast/README.md)). Never work around it with a `void*` round trip: that gives wrong pointers for multiply inherited classes such as `wxTextCtrl`.
 
 Everything else is ClojureNative: handler and state tables, option handling, layout, reconciliation and the public API. Property setters may call wx directly through `cpp/` on a downcast pointer. The C++ stays in the header rather than in `cpp/raw` forms, so the build's header-change check sees it. Budget: a few hundred lines; growth beyond that is a signal to revisit the design.
 
@@ -60,11 +60,15 @@ Run tests under `xvfb-run` with the X11 GTK backend. Most tests build real widge
 
 Same layout and commands as `cljn-qt`: `src/`, `test/`, `examples/`, `./dev` (JIT with nREPL), `./run` (AOT binary), `./run-tests`, Nix flake and devenv, ClojureNative from a sibling checkout, MIT license, beads for tasks.
 
-wx comes from `wx-config`. The spike found a constraint: the ClojureNative build used by `cljn-qt` cannot load wx from its own nixpkgs pin, because that wx requires a newer glibc. The spike used host wx through a patched ClojureNative binary, as `cljn-qt/build.sh` does for host Qt. Phase 1 picks one pin where ClojureNative and wx share a C library, or keeps the host-wx route.
+ClojureNative and wx come from one Nix flake: `jank.url = "git+file:../clojurenative"` (a ref-less checkout, so local commits and branches are picked up), and `nixpkgs.follows = "jank/nixpkgs"`, so wx (`wxwidgets_3_2`) and `pkg-config` always come from **the nixpkgs revision locked in `../clojurenative/flake.lock`**. ClojureNative and wx then share one glibc, so the JIT loads wx without patching. Verified 2026-12-20: the spike passes with ClojureNative and wx 3.2.11 from nixpkgs `02f5696b` (glibc 2.42), and with ClojureNative and wx 3.2.12 from `1e69be93` (glibc 2.44). Mixing revisions fails: ClojureNative on glibc 2.42 cannot load wx built against 2.44.
+
+With `follows` there is no second pin to update. When `../clojurenative/flake.lock` changes nixpkgs (an upstream bump, or switching branches), `nix flake update jank` moves wx along with it. A mismatch from any other setup shows up as `Symbols not found` or `GLIBC_x.y not found` when wx loads.
+
+The host-wx route (Fedora `wxGTK-devel` with a ClojureNative binary patched to the host loader, as `cljn-qt/build.sh` does for Qt) also works, but only as a fallback without Nix. It is not reproducible and is not the route for testing ClojureNative changes. Don't use a plain `cmake` build in `../clojurenative/compiler+runtime/build` either: that tree is outside Nix's control, and on 2026-12-20 it crashed on `(println "hi")` even inside `nix develop`. Rebuild it or ignore it.
 
 ## Phases
 
-1. **Boundary and loop.** Settle the wx/ClojureNative pin. Create the repository skeleton and the native header from the spike. Make `run!` work in JIT with nREPL and as an AOT binary. Verify that REPL calls reach the main thread, windows close and reopen, quit ends the process, and tests run under Xvfb.
+1. **Boundary and loop.** Write the flake described above. Create the repository skeleton and the native header from the spike. Make `run!` work in JIT with nREPL and as an AOT binary. Verify that REPL calls reach the main thread, windows close and reopen, quit ends the process, and tests run under Xvfb.
 2. **Handles API and Counter.** Add `defwidget`, the type table, `get`, `set!`, `on!`, `off!`, `veto!`, `layout!`, `show!`, `destroy!`, `alive?` and inspection (`children`, `info`). Cover Frame, Panel, Button, StaticText and TextCtrl. Test dead handles, deferred top-level deletion, handler exceptions, handler replacement and namespace reload. Write `handles/counter`.
 3. **Mounted API and editing.** Add `ui/mount!`, `ui/root`, `ui/unmount!`, coalesced atom watches, reuse by type and position or `:key`, minimal property writes and sizer rebuilds. Write Counter, Temperature Converter and Flight Booker in both styles. Check that there is no edit echo, partial input is kept, and unmount leaves no handlers or watches.
 4. **Timer and CRUD.** Add Gauge, Slider, ListBox and Choice, timers owned by windows, and selection handling. Check reset ordering, selection identity and closing a window with queued work. Write both styles.

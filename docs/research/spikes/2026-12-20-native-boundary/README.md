@@ -2,11 +2,13 @@
 
 Question: how much of a wxWidgets binding can be plain `cpp/` interop from ClojureNative, and what needs a C++ header? Answers plan item 11 in [the plan](../../../plan.md#native-boundary-one-small-c-header).
 
-Run (Linux, Xvfb, host wxGTK 3.2.9, ClojureNative from the `cljn-qt` Nix pin patched for host libraries):
+Run (Linux, Xvfb). `run.sh` uses host wx from `wx-config` with a ClojureNative binary patched to the host loader:
 
 ```sh
 JANK=/path/to/patched/jank ./run.sh
 ```
+
+The preferred route is ClojureNative and wx from one nixpkgs revision (see the [plan](../../../plan.md#tooling)). It passed the same checks, run directly with `-I`/`-L` flags for the Nix wx prefix.
 
 All eight checks in [`spike.jank`](spike.jank) passed.
 
@@ -14,7 +16,7 @@ All eight checks in [`spike.jank`](spike.jank) passed.
 
 | Question | Result |
 |---|---|
-| Can ClojureNative load wx? | Host wx 3.2.9: yes, with a ClojureNative binary patched to the host loader, as `cljn-qt/build.sh` does. The unpatched Nix binary cannot resolve host wx symbols. wx from the `cljn-qt` nixpkgs pin needs glibc 2.43, newer than that ClojureNative build provides. The local `../clojurenative` build crashed even on `(println "hi")`. |
+| Can ClojureNative load wx? | Yes when both share one glibc: ClojureNative and wx from the same nixpkgs revision (tested with `02f5696b` and `1e69be93`), or host wx 3.2.9 with ClojureNative patched to the host loader, as `cljn-qt/build.sh` does. Mixing fails: the first attempt used a stale ClojureNative build on glibc 2.42 with wx built against 2.44. The cmake build in `../clojurenative/compiler+runtime/build` crashed even on `(println "hi")`. |
 | Direct `cpp/` calls | Constructors, `new`, member calls, `wxString` conversion and `ChangeValue`/`GetValue` work. |
 | Downcasts | `cpp/cast` from `wxWindow*` to `wxTextCtrl*` is rejected, as with Qt. One C++ helper per type is needed. |
 | Event to ClojureNative | `Bind` with a lambda capturing only the id, calling a ClojureNative var: works. Replacing the ClojureNative handler needs no rebinding. |

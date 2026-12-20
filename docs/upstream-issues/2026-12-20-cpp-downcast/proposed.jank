@@ -1,0 +1,19 @@
+;; Proposed: what the same code could be with upstream support.
+;; Does NOT run on current ClojureNative; see README.md.
+(ns proposed
+  (:include "wx/wx.h"))
+
+(def w (make-text frame)) ; wxWindow*, e.g. from a handle table
+
+;; 1. static_cast semantics for cpp/cast, as the book already describes it.
+;;    Unchecked: the caller knows w is a wxTextCtrl.
+(cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w))
+
+;; 2. A checked downcast (dynamic_cast); nullptr when the type differs.
+(when-let [tc (cpp/dynamic-cast (:* cpp/wxTextCtrl) w)]
+  (cpp/.GetValue tc))
+
+;; Library code then needs no per-type C++ helper:
+(defn text-ctrl [handle]
+  (or (cpp/dynamic-cast (:* cpp/wxTextCtrl) (window handle))
+      (throw (ex-info "not a TextCtrl" {:handle handle}))))

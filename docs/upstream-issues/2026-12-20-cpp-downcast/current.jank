@@ -1,0 +1,37 @@
+;; Today: getting from wxWindow* (what a handle table stores) to wxTextCtrl*.
+(ns current
+  (:include "wx/wx.h"))
+
+(cpp/raw "
+inline bool start() {
+  static int argc{ 1 }; static char a0[]{ \"current\" }; static char *argv[]{ a0, nullptr };
+  wxApp::SetInstance(new wxApp()); return wxEntryStart(argc, argv);
+}
+inline wxWindow *make_text(wxWindow *parent) { return new wxTextCtrl(parent, wxID_ANY, \"start\"); }
+inline long addr(void const *p) { return reinterpret_cast<long>(p); }
+
+/* Workaround: one C++ helper per target type. */
+inline wxTextCtrl *as_text_ctrl(wxWindow *w) { return dynamic_cast<wxTextCtrl *>(w); }
+")
+
+(defn rejected? [form]
+  (try (eval form) false (catch cpp/jank.error_ref _ true)))
+
+(cpp/start)
+(let [frame (cpp/new cpp/wxFrame cpp/nullptr (cpp/cast cpp/int -1) (cpp/wxString. "t"))
+      w     (cpp/make_text frame)                ; wxWindow*, as a handle table returns
+      tc    (cpp/as_text_ctrl w)]
+  ;; 1. The direct spellings are rejected by the analyzer (compile time, so via eval).
+  (println "cpp/cast rejected:       "
+           (rejected? '(cpp/cast (:* cpp/wxTextCtrl) (cpp/make_text cpp/nullptr))))
+  (println "cpp/unsafe-cast rejected:"
+           (rejected? '(cpp/unsafe-cast (:* cpp/wxTextCtrl) (cpp/make_text cpp/nullptr))))
+
+  ;; 2. The per-type C++ helper works.
+  (println "helper value:            " (cpp/.ToStdString (cpp/.GetValue tc) cpp/wxConvUTF8))
+
+  ;; 3. Laundering through void* is accepted but wrong: wxTextCtrl also derives
+  ;;    from wxTextEntry at a non-zero offset, which a void* round trip skips.
+  (let [good (cpp/cast (:* cpp/wxTextEntry) tc)
+        bad  (cpp/unsafe-cast (:* cpp/wxTextEntry) (cpp/cast (:* cpp/void) w))]
+    (println "void* route gives the right wxTextEntry*?" (= (cpp/addr good) (cpp/addr bad)))))
