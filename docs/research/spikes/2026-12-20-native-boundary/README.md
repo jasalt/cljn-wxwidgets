@@ -2,15 +2,13 @@
 
 Question: how much of a wxWidgets binding can be plain `cpp/` interop from ClojureNative, and what needs a C++ header? Answers plan item 11 in [the plan](../../../plan.md#native-boundary-one-small-c-header).
 
-Run (Linux, Xvfb). `run.sh` uses host wx from `wx-config` with a ClojureNative binary patched to the host loader:
+Run (Linux, Xvfb) from the repository root, using the flake's ClojureNative and wx (see the [plan](../../../plan.md#tooling)):
 
 ```sh
-JANK=/path/to/patched/jank ./run.sh
+nix develop -c docs/research/spikes/2026-12-20-native-boundary/run.sh
 ```
 
-The preferred route is ClojureNative and wx from one nixpkgs revision (see the [plan](../../../plan.md#tooling)). It passed the same checks, run directly with `-I`/`-L` flags for the Nix wx prefix.
-
-All eight checks in [`spike.jank`](spike.jank) passed.
+All eight checks in [`spike.jank`](spike.jank) passed, first with host wx 3.2.9 and a ClojureNative binary patched to the host loader, then with the flake (ClojureNative `llm-wxwidgets-support` and wx 3.2.12 from one nixpkgs).
 
 ## Findings
 
