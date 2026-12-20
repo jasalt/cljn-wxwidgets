@@ -5,8 +5,8 @@ source scripts/wx-flags.sh
 name=${1:-hello}
 [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || { echo 'Expected a namespace suffix' >&2; exit 2; }
 case $name in
-  counter|temperature) ns=handles.$name ;;
-  mounted-counter|mounted-temperature) ns=mounted.${name#mounted-} ;;
+  counter|temperature|flight) ns=handles.$name ;;
+  mounted-counter|mounted-temperature|mounted-flight) ns=mounted.${name#mounted-} ;;
   *) ns=cljn-wxwidgets.$name ;;
 esac
 "$JANK" "${flags[@]}" compile "$ns" --name "$name"

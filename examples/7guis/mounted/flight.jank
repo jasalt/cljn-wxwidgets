@@ -1,0 +1,25 @@
+(ns mounted.flight
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.flight :as f]))
+
+(defn view [state]
+  (let [s @state
+        {:keys [start-valid? return-enabled? return-valid? bookable?]} (f/status s)]
+    [wx/Frame {:title "Flight Booker"}
+     [wx/Panel {}
+      [wx/VBox {:gap 6 :padding 10}
+       [wx/Choice {:items (mapv f/kind-labels f/kinds) :selection (f/kind-index (:kind s))
+                   :on {:select #(swap! state assoc :kind (nth f/kinds (:value %)))}}]
+       [wx/TextCtrl {:value (:start s) :invalid (not start-valid?)
+                     :on {:edit #(swap! state assoc :start (:value %))}}]
+       [wx/TextCtrl {:value (:return s) :invalid (not return-valid?) :enabled return-enabled?
+                     :on {:edit #(swap! state assoc :return (:value %))}}]
+       [wx/Button {:label "Book" :enabled bookable? :on {:click (fn [_] (swap! state f/book))}}]
+       [wx/StaticText {:label (str (:booked s))}]]]]))
+
+(defn open! []
+  (let [state (atom f/initial)]
+    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state]})))))
+
+(defn -main [& _] (wx/run! open!))

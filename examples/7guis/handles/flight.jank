@@ -1,0 +1,30 @@
+(ns handles.flight
+  (:require [cljn-wxwidgets.core :as wx]
+            [domain.flight :as f]))
+
+(defn open! []
+  (let [frame (wx/Frame {:title "Flight Booker"})
+        panel (wx/Panel {} frame)
+        kind (wx/Choice {:items (mapv f/kind-labels f/kinds) :selection 0} panel)
+        start (wx/TextCtrl {:value (:start f/initial)} panel)
+        end (wx/TextCtrl {:value (:return f/initial)} panel)
+        book (wx/Button {:label "Book"} panel)
+        message (wx/StaticText {} panel)
+        snapshot (fn [] {:kind (nth f/kinds (wx/get kind :selection))
+                         :start (wx/get start :value) :return (wx/get end :value)})
+        refresh (fn [_]
+                  (let [status (f/status (snapshot))]
+                    (wx/set! start :invalid (not (:start-valid? status)))
+                    (wx/set! end :enabled (:return-enabled? status))
+                    (wx/set! end :invalid (not (:return-valid? status)))
+                    (wx/set! book :enabled (:bookable? status))))]
+    (wx/layout! panel (wx/VBox {:gap 6 :padding 10} kind start end book message))
+    (wx/on! kind :select refresh)
+    (wx/on! start :edit refresh)
+    (wx/on! end :edit refresh)
+    (wx/on! book :click (fn [_] (when-let [text (:booked (f/book (snapshot)))]
+                                  (wx/set! message :label text))))
+    (refresh nil)
+    (wx/show! frame)))
+
+(defn -main [& _] (wx/run! open!))
