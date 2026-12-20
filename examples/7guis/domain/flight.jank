@@ -1,0 +1,49 @@
+(ns domain.flight
+  "Flight Booker domain: dates as [year month day], constraints as data."
+  (:require [clojure.string :as str]))
+
+(def kinds [:one-way :return])
+(def kind-labels {:one-way "one-way flight" :return "return flight"})
+(defn kind-index [k] (first (keep-indexed #(when (= k %2) %1) kinds)))
+
+;; Fixed rather than today's date: the task allows an arbitrary date, and
+;; keeps tests deterministic.
+(def initial {:kind :one-way :start "27.03.2014" :return "27.03.2014" :booked nil})
+
+(defn- leap? [y] (and (zero? (mod y 4)) (or (pos? (mod y 100)) (zero? (mod y 400)))))
+
+(defn- days-in-month [y m]
+  (case m 2 (if (leap? y) 29 28) (4 6 9 11) 30 31))
+
+(defn parse-date
+  "[year month day] for a dd.mm.yyyy string naming a real date, else nil."
+  [s]
+  (when-let [[_ d m y] (re-matches #"(\d{1,2})\.(\d{1,2})\.(\d{4})" (str/trim (or s "")))]
+    (let [d (parse-long d) m (parse-long m) y (parse-long y)]
+      (when (and (<= 1 m 12) (<= 1 d (days-in-month y m)))
+        [y m d]))))
+
+(defn status
+  "The constraints derived from state s."
+  [{:keys [kind start return]}]
+  (let [start-date (parse-date start)
+        return? (= kind :return)
+        return-date (parse-date return)]
+    {:start-valid? (some? start-date)
+     :return-enabled? return?
+     :return-valid? (or (not return?) (some? return-date))
+     :bookable? (boolean (and start-date
+                              (or (not return?)
+                                  (and return-date (not (neg? (compare return-date start-date)))))))}))
+
+(defn message [{:keys [kind start return]}]
+  (if (= kind :return)
+    (str "You have booked a return flight from " start " to " return ".")
+    (str "You have booked a one-way flight on " start ".")))
+
+(defn book
+  "Record the booking message, when s is bookable."
+  [s]
+  (if (:bookable? (status s)) (assoc s :booked (message s)) s))
+
+(def invalid-style "background-color: #ff8080;")

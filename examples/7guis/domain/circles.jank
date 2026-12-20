@@ -1,0 +1,260 @@
+(ns domain.circles
+  "Circle Drawer domain. Undo/redo falls out of persistent data: the history
+   is a vector of circle vectors, and an edit in progress (the diameter
+   dialog, or dragging a circle) is a preview that is not yet in the
+   history. Each is committed once, as one undoable step, or dropped.
+
+   A drag runs in one of Interacto's two execution modes, chosen by
+   :drag-mode in the history (#9):
+   - end-only (the default, no key): the move is a preview applied only
+     when drawing, and :present changes once, on release;
+   - :continuous: every pointer move applies the move to :present, and
+     cancel (Escape, leaving the canvas) reverses it, putting the circle
+     back at the :origin the drag recorded. Release commits from the
+     reverted state.
+   Either way the history records the drag once, on release; committed
+   gives past/present/future as recorded, in both modes.
+
+   Two more history keys select variant behaviour (cljn-qt-cpl.2, the Loa
+   fragment experiment); without them nothing changes:
+   - :pick names a method of hit, the picking rule used by press, the
+     menu target and the selection. The default is nearest.
+   - :z-order :raise-on-drag raises a dragged circle to the top at press
+     (Loa's Hand interactor) when a circle above it overlaps it. The
+     vector order of :present is the z-order, last on top, so the raise
+     is part of the drag: it commits with the move on release as one undo
+     step, and cancel restores both. A press and release on a covered
+     circle therefore adds an entry (it raised the circle); on an
+     uncovered one it adds none, so z-order never changes invisibly.")
+
+(def default-diameter 30)
+(def min-diameter 4)
+(def max-diameter 200)
+
+(def initial
+  {:past []          ; earlier committed circle vectors
+   :present []       ; committed circles: [{:id :x :y :d}]
+   :future []        ; undone circle vectors, for redo
+   :preview nil      ; {:id :d} while the diameter dialog is open
+   :drag nil         ; {:id :from [x y] :to [x y]} while a circle is dragged
+   :pointer nil      ; [x y] while the mouse is over the canvas
+   :selected nil     ; id of the circle under the pointer, derived from it
+   :next-id 0})
+
+(def continuous
+  "initial, with drags in continuous mode."
+  (assoc initial :drag-mode :continuous))
+
+(defn- commit [h circles]
+  (if (= circles (:present h))
+    h
+    (assoc h :past (conj (:past h) (:present h)) :present circles :future [])))
+
+(defn- busy? [h] (or (:preview h) (:drag h)))
+
+(defn- applied?
+  "A continuous drag is in progress: :present already holds the move."
+  [h]
+  (and (:drag h) (= :continuous (:drag-mode h))))
+
+(defn- dragged-to [[x y] {:keys [from to]}]
+  (let [[dx dy] (map - to from)] [(+ x dx) (+ y dy)]))
+
+(defn- place [circles id [x y]]
+  (mapv #(if (= (:id %) id) (assoc % :x x :y y) %) circles))
+
+(defn raise
+  "circles with id's circle moved to the end (the top), else unchanged."
+  [circles id]
+  (if-let [c (first (filter #(= id (:id %)) circles))]
+    (conj (vec (remove #(= id (:id %)) circles)) c)
+    circles))
+
+(defn covered?
+  "Some circle after id's in circles (drawn above it) overlaps it."
+  [circles id]
+  (let [[c & above] (drop-while #(not= id (:id %)) circles)]
+    (boolean (and c (some (fn [o] (let [dx (- (:x o) (:x c)) dy (- (:y o) (:y c))
+                                        r (/ (+ (:d o) (:d c)) 2.0)]
+                                    (< (+ (* dx dx) (* dy dy)) (* r r))))
+                          above)))))
+
+(defn- lower-to
+  "circles with id's circle moved back to index i."
+  [circles id i]
+  (let [c (first (filter #(= id (:id %)) circles))
+        others (vec (remove #(= id (:id %)) circles))]
+    (if c (vec (concat (subvec others 0 i) [c] (subvec others i))) circles)))
+
+(defn- revert
+  "Reverse an applied drag's effect on :present: the circle goes back to
+   the drag's :origin. Anything else is unchanged."
+  [h]
+  (if (applied? h)
+    (let [{:keys [id origin raise below]} (:drag h)]
+      (cond-> (update h :present place id origin)
+        raise (update :present lower-to id below)))
+    h))
+
+(defn committed
+  "past, present and future as the history records them. A continuous
+   drag's effect is not in it until release."
+  [h]
+  (select-keys (revert h) [:past :present :future]))
+
+(defn circles
+  "The circles to draw: present, with the previewed diameter or drag offset
+   applied."
+  [{:keys [present preview drag] :as h}]
+  (cond
+    preview (mapv #(if (= (:id %) (:id preview)) (assoc % :d (:d preview)) %) present)
+    (= :continuous (:drag-mode h)) present
+    drag (let [{:keys [id from to]} drag
+               [dx dy] (map - to from)]
+           (cond-> (mapv #(if (= (:id %) id) (-> % (update :x + dx) (update :y + dy)) %) present)
+             (:raise drag) (raise id)))
+    :else present))
+
+(defn- dist2 [{:keys [x y]} px py]
+  (let [dx (- x px) dy (- y py)] (+ (* dx dx) (* dy dy))))
+
+(defn nearest
+  "Id of the circle whose center is nearest to (px, py) among those
+   containing it, or nil."
+  [h px py]
+  (let [hits (filter #(< (dist2 % px py) (let [r (/ (:d %) 2.0)] (* r r))) (circles h))]
+    (when (seq hits) (:id (apply min-key #(dist2 % px py) hits)))))
+
+(defmulti hit
+  "Id of the circle a pointer at (px, py) picks, or nil. Dispatches on
+   the history's :pick; the default is nearest (the 7GUIs rule)."
+  (fn [h _ _] (:pick h)))
+
+(defmethod hit :default [h px py] (nearest h px py))
+
+(defn- reselect
+  "Derive :selected from the pointer, so it can't outlive the circles under
+   it (undo, redo) or the pointer leaving. While a diameter is previewed,
+   the circle being adjusted or dragged stays selected."
+  [h]
+  (cond
+    (:preview h) h
+    (:drag h) (assoc h :selected (:id (:drag h)))
+    :else (assoc h :selected (when-let [[px py] (:pointer h)] (hit h px py)))))
+
+(defn hover
+  "The pointer moved to (px, py). During a drag, the circle follows it."
+  [h px py]
+  (reselect (cond-> (assoc h :pointer [px py])
+              (:drag h) (assoc-in [:drag :to] [px py])
+              (applied? h) (as-> h' (let [d (:drag h')]
+                                      (update h' :present place (:id d) (dragged-to (:origin d) d)))))))
+
+(defn cancel-drag
+  "Drop the drag in progress; the circle returns to where it was."
+  [h]
+  (reselect (assoc (revert h) :drag nil)))
+
+(defn leave
+  "The pointer left the canvas. That cancels a drag."
+  [h]
+  (reselect (assoc (revert h) :pointer nil :drag nil)))
+
+(defn add-circle [h px py]
+  (let [id (:next-id h)]
+    (-> (commit h (conj (:present h) {:id id :x px :y py :d default-diameter}))
+        (assoc :next-id (inc id) :pointer [px py])
+        reselect)))
+
+(defn find-circle [h id] (first (filter #(= id (:id %)) (circles h))))
+
+(defn press
+  "Left button down at (px, py): on a circle, start dragging it; on empty
+   space, add a circle there. A drag can't start from empty space, so
+   moving before the release doesn't move the new circle."
+  [h px py]
+  (cond
+    (busy? h) h
+    (hit h px py)
+    (let [id (hit h px py)
+          {:keys [x y]} (find-circle h id)
+          raise? (and (= :raise-on-drag (:z-order h)) (covered? (:present h) id))
+          continuous? (= :continuous (:drag-mode h))]
+      (reselect (cond-> (assoc h :pointer [px py]
+                               :drag (cond-> {:id id :from [px py] :to [px py]}
+                                       raise? (assoc :raise true)
+                                       continuous? (assoc :origin [x y])
+                                       (and raise? continuous?)
+                                       (assoc :below (count (take-while #(not= id (:id %)) (:present h))))))
+                  (and raise? continuous?) (update :present raise id))))
+    :else (add-circle h px py)))
+
+(defn release
+  "Left button up: commit the drag as one undoable change. A drag that
+   ends where it started adds no history."
+  [h]
+  (if (:drag h)
+    (-> (commit (revert h) (circles h)) (assoc :drag nil) reselect)
+    h))
+
+(defn menu-target
+  "The circle a right-click at (px, py) opens the menu for, or nil. None
+   while a drag or a diameter preview is in progress."
+  [h px py]
+  (when-not (busy? h) (hit h px py)))
+
+(defn start-adjust [h id]
+  (if-let [c (and (not (busy? h)) (find-circle h id))] (assoc h :preview {:id id :d (:d c)}) h))
+
+(defn preview-diameter [h d]
+  (if (:preview h) (assoc-in h [:preview :d] (max min-diameter (min max-diameter d))) h))
+
+(defn finish-adjust
+  "Commit the previewed diameter as one undoable change."
+  [h]
+  (if (:preview h)
+    (-> (commit h (circles h)) (assoc :preview nil) reselect)
+    h))
+
+(defn can-undo? [h] (and (seq (:past h)) (not (busy? h))))
+(defn can-redo? [h] (and (seq (:future h)) (not (busy? h))))
+
+(defn undo [h]
+  (if (can-undo? h)
+    (reselect (assoc h :past (pop (:past h)) :present (peek (:past h))
+                       :future (conj (:future h) (:present h))))
+    h))
+
+(defn redo [h]
+  (if (can-redo? h)
+    (reselect (assoc h :past (conj (:past h) (:present h)) :present (peek (:future h))
+                       :future (pop (:future h))))
+    h))
+
+(def circle-segments 48)
+
+(def ^:private unit-outline
+  (let [step (/ (* 2.0 3.141592653589793) circle-segments)]
+    (mapv (fn [i]
+            (let [angle (cpp/cast cpp/double (* i step))]
+              [(cpp/std.cos angle) (cpp/std.sin angle)]))
+          (range (inc circle-segments)))))
+
+(defn outline
+  "Closed polyline approximating a circle: [[x y] ...].
+   cljn-qt.paint has polylines only, no ellipse or fill command."
+  [{:keys [x y d]}]
+  (let [r (/ d 2.0)]
+    (mapv (fn [[dx dy]] [(+ x (* r dx)) (+ y (* r dy))]) unit-outline)))
+
+(defn draw-commands
+  "Paint commands for history h. The selected circle is filled gray by a
+   thick stroke along its radius/2 ring (no fill primitive yet)."
+  [h]
+  (into [[:background "#ffffff"]]
+        (mapcat (fn [c]
+                  (concat
+                    (when (= (:id c) (:selected h))
+                      [[:polyline "#c0c0c0" (max 1.0 (/ (:d c) 2.0)) (outline (update c :d #(/ % 2.0)))]])
+                    [[:polyline "#000000" 1.5 (outline c)]]))
+                (circles h))))

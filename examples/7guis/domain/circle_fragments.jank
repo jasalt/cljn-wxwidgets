@@ -1,0 +1,121 @@
+(ns domain.circle-fragments
+  "Circle Drawer as identified graphical fragments (cljn-qt-cpl.2, after
+   Beaudoux et al., Loa, EICS 2012). A pure projection turns a
+   domain.circles history into a vector of fragments in paint order. Paint
+   commands and picking are both derived from that one vector, so what is
+   drawn on top is what a pointer picks.
+
+   A fragment:
+     :fragment/id  identity of this visual occurrence, e.g. [:circle 3];
+                   stable for as long as the circle exists
+     :domain/id    the circle id domain.circles commands use, or nil
+     :target       what interaction dispatch receives ({:kind :circle :id
+                   3}), or nil for decoration (background, selection)
+     :center :radius  geometry, the only input to painting and hit tests
+     :z            index in paint order; higher is drawn later, on top
+     :role         how paint-commands draws it: :background, :circle or
+                   :selected-circle (the selection is a role of the
+                   circle's own fragment, so it shares its z)
+
+   The hit rule is the 7GUIs one: a point strictly inside the radius.
+   Among overlapping circles the topmost wins, where domain.circles/nearest
+   picks the circle whose centre is nearest. Circles here are opaque (a
+   white disk under the outline), so the topmost one is also the one the
+   user sees at the pointer.
+
+   Loading this namespace adds the :fragments method to
+   domain.circles/hit; a history with :pick :fragments then presses,
+   selects and opens menus through fragment-at."
+  (:require [domain.circles :as c]))
+
+(def selection-color "#c0c0c0")
+
+(defn- disk
+  "Paint commands filling a disk: a stroke as wide as the radius along
+   the ring at half the radius (cljn-qt.paint has no fill)."
+  [color {[x y] :center r :radius}]
+  [:polyline color (max 1.0 r) (c/outline {:x x :y y :d r})])
+
+(defn layout
+  "Fragments for circles (a vector in z-order), in paint order: the
+   background, then one fragment per circle. No selection: that is a role
+   project adds."
+  [circles]
+  (into [{:fragment/id [:background] :domain/id nil :target nil :role :background :z 0}]
+        (map-indexed (fn [i {:keys [id x y d]}]
+                       {:fragment/id [:circle id] :domain/id id :target {:kind :circle :id id}
+                        :center [x y] :radius (/ d 2.0) :role :circle :z (inc i)}))
+        circles))
+
+;; The layout of the circles last projected. Painting and picking both go
+;; through it, so while the circles don't change (hovering), they share
+;; one vector. A cache, not a second model: layout is the oracle.
+(defonce ^:private last-layout (atom [nil nil]))
+;; How many times a layout was computed rather than reused.
+(defonce layouts (atom 0))
+
+(defn shared-layout [circles]
+  (let [[cs frags] @last-layout]
+    (if (= cs circles)
+      frags
+      (let [frags (layout circles)]
+        (swap! layouts inc)
+        (reset! last-layout [circles frags])
+        frags))))
+
+(defn project
+  "Fragments for history h, in paint order, the selected circle's
+   fragment with role :selected-circle."
+  [h]
+  (let [sel (:selected h)]
+    (mapv #(if (and sel (= sel (:domain/id %))) (assoc % :role :selected-circle) %)
+          (shared-layout (c/circles h)))))
+
+(defn paint-commands
+  "The commands the canvas paints, derived from the fragments alone."
+  [frags]
+  (into []
+        (mapcat (fn [{:keys [role center radius] :as f}]
+                  (let [[x y] center]
+                    (case role
+                      :background [[:background "#ffffff"]]
+                      :circle [(disk "#ffffff" f) [:polyline "#000000" 1.5 (c/outline {:x x :y y :d (* 2 radius)})]]
+                      :selected-circle [(disk selection-color f)
+                                        [:polyline "#000000" 1.5 (c/outline {:x x :y y :d (* 2 radius)})]]))))
+        frags))
+
+(defn contains-point?
+  "The 7GUIs hit rule: strictly inside the radius."
+  [{[x y] :center r :radius} px py]
+  (let [dx (- x px) dy (- y py)] (< (+ (* dx dx) (* dy dy)) (* r r))))
+
+(defn fragment-at
+  "The topmost interactive fragment containing (px, py), or nil."
+  [frags px py]
+  (some #(when (and (:target %) (contains-point? % px py)) %) (reverse frags)))
+
+(defn domain-target
+  "The stable dispatch target of a fragment: its domain id, never a
+   position in a vector."
+  [fragment]
+  (get-in fragment [:target :id]))
+
+(defn by-id
+  "{fragment/id fragment}, for looking a fragment up again."
+  [frags]
+  (into {} (map (juxt :fragment/id identity)) frags))
+
+(defmethod c/hit :fragments [h px py]
+  (domain-target (fragment-at (shared-layout (c/circles h)) px py)))
+
+(defn draw
+  "Paint commands for history h."
+  [h]
+  (paint-commands (project h)))
+
+(def initial
+  "domain.circles/initial picking through fragments, with a drag raising
+   its circle to the top."
+  (assoc c/initial :pick :fragments :z-order :raise-on-drag))
+
+(def continuous (merge c/continuous (select-keys initial [:pick :z-order])))

@@ -1,0 +1,44 @@
+(ns spike
+  (:include "spike.hpp"))
+
+(defonce handlers (atom {}))
+
+(defn dispatch! [id type]
+  (when-let [f (get @handlers [id type])]
+    (f {:type (keyword type) :source id})))
+
+(defn on! [id type f] (swap! handlers assoc [id type] f))
+
+(defn check [label actual expected]
+  (println (if (= actual expected) "ok  " "FAIL") label (pr-str actual)))
+
+(check "app starts" (boolean (cpp/spk.init)) true)
+
+(def n (atom 0))
+(def frame (cpp/spk.frame "Spike"))
+(def button (cpp/spk.button frame "Count"))
+
+;; A native event reaches ClojureNative, and replacing the handler needs no rebinding.
+(on! button "click" (fn [_] (swap! n inc)))
+(cpp/spk.click button)
+(on! button "click" (fn [e] (swap! n + 10) (check "event map" e {:type :click :source button})))
+(cpp/spk.click button)
+(check "replaced handler" @n 11)
+
+;; Typed calls work through a C++ downcast helper; strings round-trip as UTF-8.
+(def field (cpp/spk.text frame))
+(let [tc (cpp/spk.as_TextCtrl field)]
+  (cpp/.ChangeValue tc (cpp/wxString.FromUTF8 "ä"))
+  (check "utf-8 text" (cpp/.ToStdString (cpp/.GetValue tc) cpp/wxConvUTF8) "ä"))
+
+;; Destroying a child is immediate; a top-level window is deleted later by wx.
+(cpp/spk.destroy field)
+(check "child gone" (cpp/spk.alive field) false)
+(cpp/spk.destroy frame)
+(check "top-level still alive after Destroy" (cpp/spk.alive frame) true)
+
+(on! 0 "later" (fn [_] (cpp/spk.quit)))
+(cpp/spk.later)
+(cpp/spk.loop)
+(check "top-level gone after loop" (cpp/spk.alive frame) false)
+(check "its child gone" (cpp/spk.alive button) false)

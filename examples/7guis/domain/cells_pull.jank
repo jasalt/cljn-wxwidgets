@@ -1,0 +1,113 @@
+(ns domain.cells-pull
+  "Pull-based Cells (issue #2 step 3), after Adapton: an edit rewires the
+   dependency graph and marks the edited cell and its transitive users
+   dirty, but evaluates nothing. A read (demand) evaluates only what the
+   requested cell needs, inputs first. Pure: every function returns a new
+   state, whose :stats count the work.
+
+   Each cell keeps a short memo of results, newest first, each
+   {:parsed :inputs :value}, where :inputs maps the cell's dependencies to
+   the values it read. Demanding a dirty cell first brings its inputs up to
+   date, then looks for an entry with the same formula and inputs:
+     the newest entry  -> :verified   (an early cutoff: inputs came back
+                                       unchanged, nothing evaluated)
+     an older entry    -> :historical (edit-then-revert reuse)
+     none              -> :evaluated  (and a new entry is recorded)
+   A clean cell's demand is a :hit. :evaluations counts per cell.
+
+   The graph and cycle handling are domain.cells' own (rewire,
+   breaks-free), so cycle refusal is decided exactly as in the push
+   versions."
+  (:require [domain.cells :as cells]))
+
+(def memo-size
+  "Entries kept per cell when a state doesn't say. 1 is libpqq's
+   Cached<T>: one current value, verified but with no history (#2)."
+  4)
+
+(def zero-stats {:reads 0 :hits 0 :evaluated 0 :verified 0 :historical 0 :evaluations {}})
+
+(def empty-state {:sheet cells/empty-sheet :memo {} :dirty #{} :stats zero-stats :last-dirty #{}})
+
+(defn with-memo-size
+  "st, keeping n memo entries per cell from now on. A value in the state
+   rather than a rebinding, so two configurations run side by side."
+  [st n]
+  (assoc st :memo-size n))
+
+(defn- users-closure
+  "cells and every cell that reads one of them, transitively."
+  [sheet cells]
+  (loop [seen #{} todo (vec cells)]
+    (if-let [c (peek todo)]
+      (if (seen c)
+        (recur seen (pop todo))
+        (recur (conj seen c) (into (pop todo) (get-in sheet [:users c]))))
+      seen)))
+
+(defn edit
+  "Set cell's formula. Rewires the graph (also re-admitting refused cells
+   whose cycle this broke) and marks what may have changed dirty.
+   :last-dirty holds those cells, for a view to invalidate."
+  [{:keys [sheet] :as st} cell text]
+  (let [[sheet rewired] (loop [s (cells/rewire sheet cell text) rewired [cell]]
+                          (if-let [c (cells/breaks-free s)]
+                            (recur (cells/rewire s c (cells/formula s c)) (conj rewired c))
+                            [s rewired]))
+        dirty (users-closure sheet rewired)]
+    (assoc st :sheet sheet :dirty (into (:dirty st) dirty) :last-dirty dirty)))
+
+(defn- formula? [st c] (contains? (get-in st [:sheet :parsed]) c))
+
+(defn- clean? [st c]
+  (or (not (formula? st c))
+      (and (not (contains? (:dirty st) c)) (contains? (:memo st) c))))
+
+(defn- current [st c] (when (formula? st c) (:value (first (get-in st [:memo c])))))
+
+(defn- settle
+  "Bring dirty cell c up to date; its dependencies are already clean."
+  [st c]
+  (let [e (get-in st [:sheet :parsed c])
+        deps (get-in st [:sheet :deps c])
+        inputs (into {} (map (fn [d] [d (current st d)])) deps)
+        entries (get-in st [:memo c])
+        k (first (keep-indexed (fn [i m] (when (and (= e (:parsed m)) (= inputs (:inputs m))) i)) entries))
+        st (update st :dirty disj c)]
+    (cond
+      (= k 0) (update-in st [:stats :verified] inc)
+      k (-> st
+            (assoc-in [:memo c] (into [(entries k)] (keep-indexed #(when (not= %1 k) %2) entries)))
+            (update-in [:stats :historical] inc))
+      :else (let [v (cells/evaluate e #(get inputs %))]
+              (-> st
+                  (assoc-in [:memo c] (vec (take (or (:memo-size st) memo-size) (cons {:parsed e :inputs inputs :value v} entries))))
+                  (update-in [:stats :evaluated] inc)
+                  (update-in [:stats :evaluations c] (fnil inc 0)))))))
+
+(defn demand
+  "[state' value] for cell. Settles the cell's dirty inputs depth first,
+   with an explicit stack, since a sheet may hold a 2600-cell chain."
+  [st cell]
+  (let [st (update-in st [:stats :reads] inc)]
+    (if (clean? st cell)
+      [(update-in st [:stats :hits] inc) (current st cell)]
+      (loop [st st stack [[cell false]]]
+        (if-let [[c expanded?] (peek stack)]
+          (let [stack (pop stack)]
+            (cond
+              (clean? st c) (recur st stack)
+              expanded? (recur (settle st c) stack)
+              :else (recur st (into (conj stack [c true])
+                                    (keep #(when-not (clean? st %) [% false]))
+                                    (sort (get-in st [:sheet :deps c]))))))
+          [st (current st cell)])))))
+
+(defn value
+  "The value of cell, discarding the updated state: for oracles only."
+  [st cell]
+  (second (demand st cell)))
+
+(defn load-cells [st cells] (reduce (fn [s [c t]] (edit s c t)) st cells))
+
+(defn reset-stats [st] (assoc st :stats zero-stats))

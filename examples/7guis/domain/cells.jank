@@ -1,0 +1,317 @@
+(ns domain.cells
+  "Cells domain: a spreadsheet of formulas with change propagation. No Qt.
+
+   Formula language (after SCells in \"Programming in Scala\"):
+     12.5             number
+     hello            text
+     =B2              cell reference
+     =add(A1, 3)      function call: add sub mul div mod sum prod
+     =sum(A0:A9)      range (column-major rectangle)
+
+   A sheet is {:formulas {[col row] text}, :parsed {[col row] expression},
+   :values {[col row] value}, :deps {[col row] #{cells it reads}},
+   :users {[col row] #{cells reading it}}}. A formula is parsed once, when
+   it is edited; propagation evaluates the stored expression.
+   Editing one cell re-evaluates only that cell and, transitively, the cells
+   whose inputs changed value."
+  (:require [clojure.string :as str]))
+
+(def columns 26)
+(def rows 100)
+
+(defn col-name [c] (str (char (+ 65 c))))
+(defn cell-name [[c r]] (str (col-name c) r))
+
+(def empty-sheet {:formulas {} :parsed {} :values {} :deps {} :users {}})
+
+;; --- parsing ---------------------------------------------------------------
+
+(defn- parse-ref [s]
+  (when-let [[_ c r] (re-matches #"([A-Za-z])(\d{1,2})" s)]
+    (let [col (- (int (first (str/upper-case c))) 65) row (parse-long r)]
+      (when (and (< col columns) (< row rows)) [col row]))))
+
+(def ^:private token
+  #"[A-Za-z]\d{1,2}:[A-Za-z]\d{1,2}|[A-Za-z]+\d*|-?\d+(?:\.\d+)?|[(),]")
+
+(defn- tokenize
+  "Tokens of s. Whitespace may separate them; any other character that is
+   not part of a token is an error, not silently skipped."
+  [s]
+  (let [tokens (re-seq token s)]
+    (when-let [junk (re-find #"\S" (str/replace s token " "))]
+      (throw (ex-info (str "unexpected " junk) {:at junk})))
+    tokens))
+
+(declare parse-expr)
+
+(defn- parse-args [tokens]
+  (loop [args [] tokens tokens]
+    (if (= ")" (first tokens))
+      [args (rest tokens)]
+      (let [[arg more] (parse-expr tokens)]
+        (case (first more)
+          "," (recur (conj args arg) (rest more))
+          ")" [(conj args arg) (rest more)]
+          (throw (ex-info "expected , or )" {:at (first more)})))))))
+
+(defn- parse-expr
+  "[expr remaining-tokens]. expr is [:num x] [:ref cell] [:range a b] or
+   [:call name args]."
+  [[t & more]]
+  (cond
+    (nil? t) (throw (ex-info "unexpected end" {}))
+    (re-matches #"-?\d+(?:\.\d+)?" t) [[:num (parse-double t)] more]
+    (str/includes? t ":") (let [[a b] (str/split t #":")
+                                ra (parse-ref a) rb (parse-ref b)]
+                            (when-not (and ra rb) (throw (ex-info "bad range" {:at t})))
+                            [[:range ra rb] more])
+    (and (= "(" (first more)) (re-matches #"[A-Za-z]+" t))
+    (let [[args more] (parse-args (rest more))]
+      [[:call (str/lower-case t) args] more])
+    (parse-ref t) [[:ref (parse-ref t)] more]
+    :else (throw (ex-info "unexpected token" {:at t}))))
+
+(defn parse
+  "Parsed formula: [:empty], [:num x], [:text s], an expression, or
+   [:error message]."
+  [text]
+  (let [s (str/trim (or text ""))]
+    (cond
+      (= "" s) [:empty]
+      (str/starts-with? s "=")
+      (try (let [[e more] (parse-expr (tokenize (subs s 1)))]
+             (if (seq more) [:error (str "unexpected " (first more))] e))
+           (catch cpp/jank.runtime.object_ref e [:error (or (ex-message e) "parse error")]))
+      :else (if-let [x (parse-double s)] [:num x] [:text s]))))
+
+;; --- evaluation ------------------------------------------------------------
+
+(defn- range-cells [[c0 r0] [c1 r1]]
+  (for [c (range (min c0 c1) (inc (max c0 c1)))
+        r (range (min r0 r1) (inc (max r0 r1)))]
+    [c r]))
+
+(defn references
+  "Cells read by parsed formula e."
+  [e]
+  (case (first e)
+    :ref #{(second e)}
+    :range (set (apply range-cells (rest e)))
+    :call (into #{} (mapcat references) (nth e 2))
+    #{}))
+
+(def ^:private functions
+  {"add" + "sub" - "mul" * "div" / "mod" mod "sum" + "prod" *})
+
+;; Checked before applying: a native arity or division error is not an
+;; ex-info, so it would escape the catch in evaluate.
+(def ^:private arities {"mod" 2})
+(def ^:private divides #{"div" "mod"})
+
+(defn- error? [v] (and (vector? v) (= :error (first v))))
+
+(defn- eval-expr
+  "Number or [:error msg]. lookup gives a cell's current value."
+  [e lookup]
+  (let [num (fn [v] (cond (error? v) (throw (ex-info (second v) {}))
+                          (number? v) (double v)
+                          (nil? v) 0.0
+                          :else (throw (ex-info "not a number" {:value v}))))]
+    (case (first e)
+      :num (second e)
+      :ref (num (lookup (second e)))
+      :range (throw (ex-info "range outside a function" {}))
+      :call (let [[_ f args] e
+                  op (get functions f)
+                  xs (mapcat (fn [a] (if (= :range (first a))
+                                       (map (comp num lookup) (apply range-cells (rest a)))
+                                       [(eval-expr a lookup)]))
+                             args)]
+              (when-not op (throw (ex-info (str "unknown function " f) {})))
+              (when-let [n (arities f)]
+                (when (not= n (count xs)) (throw (ex-info (str f " takes " n " arguments") {}))))
+              (when (and (divides f) (some zero? (rest xs))) (throw (ex-info "division by zero" {})))
+              (if (seq xs) (double (apply op xs)) 0.0)))))
+
+(defn evaluate
+  "Value of parsed formula e: nil (empty), number, string, or [:error msg]."
+  [e lookup]
+  (case (first e)
+    :empty nil
+    :text (second e)
+    :error e
+    (try (eval-expr e lookup)
+         (catch cpp/jank.runtime.object_ref ex [:error (or (ex-message ex) "error")]))))
+
+(defn display
+  "Text shown for value v."
+  [v]
+  (cond (nil? v) ""
+        (error? v) (str "#" (second v))
+        (number? v) (let [s (format "{}" (double v))]
+                      (if (str/ends-with? s ".0") (subs s 0 (- (count s) 2)) s))
+        :else (str v)))
+
+;; --- propagation -----------------------------------------------------------
+
+(defn- reaches? [sheet from to]
+  (loop [seen #{} todo [from]]
+    (if-let [[x & more] (seq todo)]
+      (cond (= x to) true
+            (seen x) (recur seen more)
+            :else (recur (conj seen x) (into (vec more) (get-in sheet [:deps x]))))
+      false)))
+
+(defn value [sheet cell] (get-in sheet [:values cell]))
+
+(defn- set-value [sheet cell v]
+  (if (nil? v) (update sheet :values dissoc cell) (assoc-in sheet [:values cell] v)))
+
+(defn- recompute [sheet cell]
+  (evaluate (get-in sheet [:parsed cell] [:empty]) #(get-in sheet [:values %])))
+
+(defn- propagate
+  "Re-evaluate the users of changed cells, breadth first, until no value
+   changes. Only users of a cell whose value changed are visited.
+   Returns [sheet changed-cells evaluated-cells]."
+  [sheet changed]
+  (loop [sheet sheet queue (vec changed) changed (set changed) evaluated []]
+    (if-let [[c & more] (seq queue)]
+      (let [[sheet queue changed evaluated]
+            (reduce (fn [[s q ch ev] u]
+                      (let [new (recompute s u)]
+                        (if (= new (get-in s [:values u]))
+                          [s q ch (conj ev u)]
+                          [(set-value s u new) (conj q u) (conj ch u) (conj ev u)])))
+                    [sheet (vec more) changed evaluated]
+                    (sort (get-in sheet [:users c])))]
+        (recur sheet queue changed evaluated))
+      [sheet changed evaluated])))
+
+(defn- users-in-order [sheet roots]
+  ;; Reverse DFS postorder on user edges puts each input before its users.
+  ;; Keep the stack explicit: a sheet may have a long chain of references.
+  (loop [stack (mapv #(vector % false) roots) seen #{} order ()]
+    (if-let [[c exiting?] (peek stack)]
+      (let [rest-stack (pop stack)]
+        (cond exiting? (recur rest-stack seen (conj order c))
+              (seen c) (recur rest-stack seen order)
+              :else (recur (into (conj rest-stack [c true])
+                                 (map #(vector % false) (sort (get-in sheet [:users c]))))
+                           (conj seen c) order)))
+      order)))
+
+(defn- propagate-ordered [sheet roots]
+  (reduce (fn [[s changed trace :as result] c]
+            (if (or (changed c) (not-any? changed (get-in s [:deps c])))
+              result
+              (let [v (recompute s c) trace (conj trace c)]
+                (if (= v (get-in s [:values c]))
+                  [s changed trace]
+                  [(set-value s c v) (conj changed c) trace]))))
+          [sheet (set roots) []] (users-in-order sheet roots)))
+
+(defn rewire
+  "Set cell's formula text and its dependency edges, without evaluating
+   anything. A formula that would close a reference cycle is stored as
+   [:error \"cycle\"] with no dependencies, and the cell joins :cyclic."
+  [sheet cell text]
+  (let [e (parse text)
+        old-deps (get-in sheet [:deps cell] #{})
+        new-deps (references e)
+        cyclic? (some #(or (= % cell) (reaches? sheet % cell)) new-deps)
+        e (if cyclic? [:error "cycle"] e)
+        new-deps (if cyclic? #{} new-deps)
+        sheet (-> sheet
+                  (update :cyclic (fnil (if cyclic? conj disj) #{}) cell)
+                  (assoc-in [:formulas cell] text)
+                  (assoc-in [:parsed cell] e)
+                  (assoc-in [:deps cell] new-deps))
+        sheet (reduce (fn [s d] (update-in s [:users d] disj cell)) sheet old-deps)
+        sheet (reduce (fn [s d] (update-in s [:users d] (fnil conj #{}) cell)) sheet new-deps)]
+    sheet))
+
+(defn- edit-one
+  "rewire, then evaluate cell and propagate."
+  [propagate! sheet cell text]
+  (let [sheet (rewire sheet cell text)
+        new (evaluate (get-in sheet [:parsed cell]) #(get-in sheet [:values %]))]
+    (if (= new (get-in sheet [:values cell]))
+      {:sheet sheet :changed #{} :evaluated [cell]}
+      (let [[sheet changed evaluated] (propagate! (set-value sheet cell new) [cell])]
+        {:sheet sheet :changed changed :evaluated (into [cell] evaluated)}))))
+
+(defn breaks-free
+  "A cell marked cyclic whose formula no longer closes a cycle, or nil."
+  [sheet]
+  (first (filter (fn [c] (not-any? #(or (= % c) (reaches? sheet % c))
+                                   (references (parse (get-in sheet [:formulas c])))))
+                 (sort (:cyclic sheet)))))
+
+(defn- edit-with
+  "Set cell's formula text and propagate. Returns {:sheet :changed :evaluated}:
+   the cells whose value changed (cell included when it did) and every cell
+   evaluated, in order. An edit can break a cycle that another cell closed;
+   that cell is then rewired from its formula, as if edited again."
+  [propagate! sheet cell text]
+  (loop [{s :sheet :as r} (edit-one propagate! sheet cell text)]
+    (if-let [c (breaks-free s)]
+      (let [r2 (edit-one propagate! s c (get-in s [:formulas c]))]
+        (recur (assoc r2 :changed (into (:changed r) (:changed r2))
+                         :evaluated (into (:evaluated r) (:evaluated r2)))))
+      (assoc r :changed (set (filter #(not= (value sheet %) (value s %)) (:changed r)))))))
+
+(defn edit [sheet cell text] (edit-with propagate sheet cell text))
+
+(defn edit-ordered [sheet cell text] (edit-with propagate-ordered sheet cell text))
+
+(defn- topological
+  "[order leftover]: cells of graph (cell -> #{inputs within graph}) with
+   each input before its users, and the cells left unordered because they
+   are on, or downstream of, a cycle."
+  [graph]
+  (let [users (reduce-kv (fn [m c ins] (reduce #(update %1 %2 (fnil conj []) c) m ins)) {} graph)]
+    (loop [pending (into {} (map (fn [[c ins]] [c (count ins)])) graph)
+           ready (into (sorted-set) (keep (fn [[c n]] (when (zero? n) c))) pending)
+           order []]
+      (if-let [c (first ready)]
+        (let [[pending ready] (reduce (fn [[p r] u]
+                                        (let [n (dec (p u))]
+                                          [(assoc p u n) (if (zero? n) (conj r u) r)]))
+                                      [(dissoc pending c) (disj ready c)] (users c))]
+          (recur pending ready (conj order c)))
+        [order (set (keys pending))]))))
+
+(defn cycle-closing
+  "Cells whose formula was refused because it would close a reference cycle.
+   Which cell of a cycle that is depends on edit order: the one edited last."
+  [sheet]
+  (:cyclic sheet #{}))
+
+(defn recompute-all
+  "Values of every cell, evaluated in dependency order from formulas alone,
+   except that the cycle-closing cells are [:error \"cycle\"]: the oracle the
+   incremental edits must agree with. Cells reading those cells see the
+   error. Throws if a cycle remains without a cycle-closing cell on it."
+  [formulas cycle-closing]
+  (let [parsed (into {} (map (fn [[c t]] [c (if (cycle-closing c) [:error "cycle"] (parse t))])) formulas)
+        graph (into {} (map (fn [[c e]] [c (set (filter parsed (references e)))])) parsed)
+        [order leftover] (topological graph)]
+    (when (seq leftover)
+      (throw (ex-info "recompute-all: unbroken cycle" {:cells (sort leftover)})))
+    (reduce (fn [values c]
+              (let [v (evaluate (parsed c) #(get values %))]
+                (if (nil? v) values (assoc values c v))))
+            {} order)))
+
+(defn formula [sheet cell] (get-in sheet [:formulas cell] ""))
+
+(def example
+  "Some cells to start with."
+  [[[0 0] "Price"] [[1 0] "Qty"] [[2 0] "Total"]
+   [[0 1] "2.5"] [[1 1] "4"] [[2 1] "=mul(A1, B1)"]
+   [[0 2] "10"] [[1 2] "3"] [[2 2] "=mul(A2, B2)"]
+   [[1 3] "Sum"] [[2 3] "=sum(C1:C2)"]])
+
+(defn load-cells [sheet cells] (reduce (fn [s [cell text]] (:sheet (edit s cell text))) sheet cells))

@@ -1,0 +1,125 @@
+# cljn-wxwidgets
+
+Planned wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). There is no library code yet. Only a [native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md), the [development plan](docs/plan.md), the [7GUIs comparison protocol](docs/research/comparison.md) and the shared [7GUIs domain rules](examples/7guis/README.md) exist so far.
+
+It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workflow, integer handles, plain-data values and the two programming styles, but uses wxWidgets concepts (sizers, event binding, deferred destruction) rather than recreating Qt's reflection. It has no Qt dependency and no shared backend abstraction.
+
+## Three kinds of name
+
+Everything starts from `cljn-wxwidgets.core`, aliased as `wx`. The case of a name tells what it is:
+
+| Name | Example | Calling it | In a view vector |
+|---|---|---|---|
+| Widget constructor | `wx/Frame`, `wx/Button`, `wx/TextCtrl` | Creates a native widget now and returns its handle | `[wx/Button opts]` describes a widget for the renderer |
+| Layout constructor | `wx/HBox`, `wx/VBox` | Returns layout **data**; creates nothing | `[wx/HBox opts & children]`, the same data |
+| Operation | `wx/set!`, `wx/on!`, `wx/show!` | Acts on existing handles | Not used |
+
+`wx/TextCtrl` corresponds to C++ `wxTextCtrl`. Each constructor is a public var with a docstring, so editors complete `wx/T…` to the available widgets.
+
+Layouts are wxSizers, not windows. A sizer only arranges windows; it never owns them. Child widgets therefore always belong to the nearest enclosing window (`wx/Panel`, `wx/Frame`). Options that place a child in a layout (`:grow`, `:align`) are layout options, not widget properties.
+
+## Two ways to build a window
+
+| | Handles (general API) | Mounted (declarative API) |
+|---|---|---|
+| Create | `(wx/Button opts parent)` | `[wx/Button opts]` in a view function |
+| Arrange | `(wx/layout! panel (wx/HBox opts child …))` | Nest children inside `[wx/HBox …]` |
+| Listen | `(wx/on! handle :click f)`, `wx/off!` | `:on {:click f}` |
+| Update | The handler writes every affected widget | The handler changes an atom; the view derives the widgets |
+| Dispose | `(wx/destroy! window)` | `(ui/unmount! app)` |
+
+The mounted API is a layer on the handles API: everything the renderer does is available as ordinary calls. Both examples assume a running app (see [lifecycle](#lifecycle)) and these requires:
+
+```clojure
+(require '[cljn-wxwidgets.core :as wx]
+         '[cljn-wxwidgets.ui :as ui])
+```
+
+### Handles: handlers write the widgets
+
+```clojure
+(defonce n (atom 0))
+(def win (wx/Frame {:title "Counter"}))
+(def panel (wx/Panel {} win))
+(def field (wx/TextCtrl {:value (str @n) :read-only true} panel))
+(def button (wx/Button {:label "Count"} panel))
+
+(wx/layout! panel (wx/HBox {:gap 8 :padding 12} field button))
+(wx/on! button :click
+  (fn [_] (wx/set! field :value (str (swap! n inc)))))
+(wx/show! win)
+```
+
+### Mounted: a view derives the widgets from state
+
+```clojure
+(defonce n (atom 0))
+(defn view []
+  [wx/Frame {:title "Counter"}
+   [wx/Panel {}
+    [wx/HBox {:gap 8 :padding 12}
+     [wx/TextCtrl {:value (str @n) :read-only true}]
+     [wx/Button {:label "Count" :on {:click (fn [_] (swap! n inc))}}]]]])
+
+(def app (ui/mount! nil #'view {:watch [n]}))
+(wx/show! (ui/root app))
+```
+
+The first argument of `ui/mount!` is the parent; `nil` mounts a top-level window. Here `(reset! n 10)` at the REPL also updates the field. In the handles version the click handler is the only code that writes it. Re-rendering reuses native widgets whose type and position (or `:key`) are unchanged, and writes only properties whose values changed.
+
+## Events
+
+Both styles call the same one-argument function with a plain event map, such as `{:type :edit :source 42 :value "Ada"}`. `:source` is a handle. The map is copied from the native event, so keeping it is safe.
+
+```clojure
+(defonce text (atom ""))
+(defn edited! [{:keys [value]}] (reset! text value))
+
+(wx/on! editor :edit edited!)                         ; handles
+[wx/TextCtrl {:value @text :on {:edit edited!}}]      ; mounted
+```
+
+Use one style per widget, not both. `wx/on!` replaces the previous handler for that event. In a view, a changed `:on` function replaces the old one and a removed entry unsubscribes.
+
+Helpers that ignore the event or take only its value are ordinary functions, usable in both styles:
+
+```clojure
+(defn action [f] (fn [_] (f)))
+(defn on-value [f] (fn [event] (f (:value event))))
+
+[wx/Button {:label "Count" :on {:click (action #(swap! n inc))}}]
+(wx/on! editor :edit (on-value #(reset! text %)))
+```
+
+They start in the examples and become library functions only if they keep paying off.
+
+A handler's return value is ignored. Mouse, key and other low-level events keep their native behavior (focus, caret movement, scrolling) after the handler runs. A handler stops the default only by calling an explicit operation while it runs, for example `(wx/veto! event)` to keep a window open on `:close`.
+
+## State ownership
+
+Each property has one owner:
+
+- **Application:** derived from state, such as labels, enabled flags and progress.
+- **Toolkit:** caret, focus, scroll and selection while the user interacts.
+- **Shared:** editable values such as text. The user edits them and the application may replace them.
+
+For shared text, the renderer compares the new value with the control's current text and writes only when they differ. It writes without generating an edit event (`ChangeValue`), so an application update never comes back as a user edit, and typing is not disrupted when the state already matches.
+
+Mounted views re-render on explicit atom watches; there is no automatic dependency tracking. A reactive layer with derived values and bindings is a later research experiment, optional for both styles.
+
+## Lifecycle
+
+wxWidgets allows one application per process, started once, with its event loop on the main thread. `wx/run!` starts the app, calls a setup function, starts nREPL in development, and runs the loop until quit. REPL evaluations happen on other threads; `cljn-wxwidgets` runs their wx calls on the main thread and returns the results. Closing all windows does not have to end the process during development; quitting the loop ends it.
+
+Handles are integers. A handle becomes dead when its window is destroyed: children immediately, top-level windows once the event loop idles, as wxWidgets defers that deletion. Operations on a dead handle throw.
+
+## Scope
+
+First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK. macOS follows once Linux works. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
+
+## Documents
+
+- [Development plan](docs/plan.md): architecture decisions and phases
+- [7GUIs comparison](docs/research/comparison.md): criteria and scenarios for comparing with `cljn-qt`
+- [Native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md): what plain `cpp/` interop can and cannot do with wx
+- [7GUIs examples](examples/7guis/README.md): domain rules shared (by manual copy) with `cljn-qt`

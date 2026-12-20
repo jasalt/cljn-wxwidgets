@@ -1,0 +1,29 @@
+(ns domain.timer
+  "Timer domain: elapsed and duration in seconds.")
+
+(def tick-ms 100)
+(def max-duration 30.0)
+(def initial {:elapsed 0.0 :duration 15.0})
+
+(defn tick
+  "Advance elapsed by dt seconds while elapsed < duration. Lowering the
+   duration below elapsed stops the timer without losing elapsed time, so
+   raising it again resumes."
+  [{:keys [elapsed duration] :as s} dt]
+  (if (< elapsed duration)
+    (assoc s :elapsed (min duration (+ elapsed dt)))
+    s))
+
+(defn reset [s] (assoc s :elapsed 0.0))
+(defn set-duration [s d] (assoc s :duration (double d)))
+
+(defn progress
+  "Gauge fill in [0, 1]."
+  [{:keys [elapsed duration]}]
+  (if (pos? duration) (min 1.0 (/ elapsed duration)) 1.0))
+
+(defn label [{:keys [elapsed]}] (str (format "{:.1f}" (double elapsed)) "s"))
+
+;; Sliders are integer-valued: durations in tenths of a second.
+(defn ->slider [seconds] (long (* 10.0 seconds)))
+(defn <-slider [v] (/ (double v) 10.0))

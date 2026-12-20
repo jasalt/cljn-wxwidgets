@@ -1,0 +1,50 @@
+(ns domain.crud
+  "CRUD domain: a database of people, filtered by surname prefix."
+  (:require [clojure.string :as str]))
+
+(def initial
+  {:people (sorted-map 0 {:name "Hans" :surname "Emil"}
+                       1 {:name "Max" :surname "Mustermann"}
+                       2 {:name "Roman" :surname "Tisch"})
+   :next-id 3})
+
+(defn display [{:keys [name surname]}] (str surname ", " name))
+
+(defn sort-key
+  "Rows are listed as displayed, \"Surname, Name\", ignoring case; the id
+   breaks ties. So a surname edit can move a row (#4)."
+  [[id {:keys [name surname]}]]
+  [(str/lower-case surname) (str/lower-case name) id])
+
+(defn filtered
+  "[[id person] ...] whose surname starts with prefix, ignoring case, in
+   sort-key order."
+  [db prefix]
+  (let [p (str/lower-case (or prefix ""))]
+    (->> (:people db)
+         (filter (fn [[_ {:keys [surname]}]] (str/starts-with? (str/lower-case surname) p)))
+         (sort-by sort-key)
+         vec)))
+
+(defn valid-person? [{:keys [name surname]}]
+  (and (seq (str/trim (or name ""))) (seq (str/trim (or surname "")))))
+
+(defn create [db person]
+  (if (valid-person? person)
+    (-> db
+        (assoc-in [:people (:next-id db)] (select-keys person [:name :surname]))
+        (update :next-id inc))
+    db))
+
+(defn update-person [db id person]
+  (if (and (contains? (:people db) id) (valid-person? person))
+    (assoc-in db [:people id] (select-keys person [:name :surname]))
+    db))
+
+(defn delete [db id] (update db :people dissoc id))
+
+(defn visible-selection
+  "id when it is still listed under prefix, else nil: a filtered-out person
+   can't stay selected, or Update/Delete would act on an invisible row."
+  [db prefix id]
+  (when (some #(= id (first %)) (filtered db prefix)) id))
