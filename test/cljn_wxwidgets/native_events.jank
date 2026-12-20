@@ -1,0 +1,44 @@
+(ns cljn-wxwidgets.native-events
+  "Each test input helper reaches handlers only through wx Bind."
+  (:require [cljn-wxwidgets.core :as wx])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(defn- check [label ok]
+  (when-not ok (println "native-events check failed:" label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+
+(defn- exercise []
+  (let [frame (wx/Frame {})
+        panel (wx/Panel {} frame)
+        field (wx/TextCtrl {} panel)
+        choice (wx/Choice {:items ["a" "b" "c"]} panel)
+        seen (atom [])]
+    ;; Unbound: native input reaches no handler.
+    (cpp/wxtest.edit (n field) "x")
+    (cpp/wxtest.select (n choice) (cpp/cast cpp/int 1))
+    (let [unbound (check "unbound delivers nothing" (empty? @seen))]
+      (wx/on! field :edit #(swap! seen conj [:edit (:value %)]))
+      (wx/on! choice :select #(swap! seen conj [:select (:value %)]))
+      (wx/on! frame :close (fn [e] (swap! seen conj [:close]) (wx/veto! e)))
+      (cpp/wxtest.edit (n field) "12")
+      (cpp/wxtest.caret (n field) (cpp/cast cpp/long 1))
+      (cpp/wxtest.type (n field) "-")
+      (cpp/wxtest.select (n choice) (cpp/cast cpp/int 2))
+      (let [vetoed (not (cpp/wxtest.close (n frame)))
+            caret (cpp/wxtest.caret_at (n field))
+            result (and unbound
+                        (check "events through Bind"
+                               (= [[:edit "12"] [:edit "1-2"] [:select 2] [:close]] @seen))
+                        (check "typing keeps caret after insertion" (= 2 caret))
+                        (check "close veto" vetoed))]
+        (wx/off! frame :close)
+        (wx/destroy! frame)
+        result))))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (wx/run! (fn [] (wx/later! (fn [] (try (reset! passed (exercise)) (finally (wx/quit!))))))
+             {:keep-alive? true})
+    (when @passed (println "ok: native-events"))))
