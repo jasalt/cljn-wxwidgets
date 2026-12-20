@@ -1,0 +1,27 @@
+(ns cljn-wxwidgets.shutdown
+  "A gui call whose job is still queued when run! ends fails instead of
+   waiting forever. Its own process: run! runs once."
+  (:require [cljn-wxwidgets.core :as wx])
+  (:include "cljn_wxwidgets/native.hpp"))
+
+(defn- wait [p ms timeout] (cpp/cljnwx.wait_for p (cpp/cast cpp/long ms) timeout))
+
+(defn -main [& _]
+  (let [result (promise) queued (promise)]
+    (try
+      (wx/run! (fn []
+                 (future
+                   (deliver queued true)
+                   (deliver result (try (wx/gui (fn [] :ran) 400)
+                                        (catch cpp/jank.runtime.object_ref e (ex-message e)))))
+                 (wait queued 5000 false)
+                 (cpp/wxMilliSleep (cpp/cast cpp/ulong 150))
+                 ;; Setup fails before the loop runs the queued job.
+                 (throw (ex-info "setup failed" {})))
+               {:keep-alive? true})
+      (catch cpp/jank.runtime.object_ref e
+        (when-not (= "setup failed" (ex-message e)) (throw e))))
+    (let [r (wait result 2000 :hung)]
+      (if (= "wx stopped before running the job" r)
+        (println "ok: shutdown")
+        (println "shutdown check failed:" r)))))

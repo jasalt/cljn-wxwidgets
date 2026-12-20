@@ -119,14 +119,19 @@
         (cpp/cljnwx.stop_timer (cpp/cast cpp/long id)))
       @veto)))
 
-(defn later! [f]
+(defn- enqueue!
+  "Queue f; when p is given, run! fails it if the loop stops first."
+  [f p]
   (let [id (:last (swap! state
                          (fn [{:keys [phase last] :as s}]
                            (when-not (= phase :running)
                              (throw (ex-info "wx is not running" {})))
-                           (-> s (assoc :last (inc last)) (assoc-in [:jobs (inc last)] f)))))]
+                           (cond-> (-> s (assoc :last (inc last)) (assoc-in [:jobs (inc last)] f))
+                             p (assoc-in [:waiting (inc last)] p)))))]
     (cpp/cljnwx.post (cpp/cast cpp/long id))
     id))
+
+(defn later! [f] (enqueue! f nil))
 
 (defn gui
   "Return (f) on the wx thread. On timeout, work that has not started never
@@ -139,16 +144,19 @@
    (if (cpp/cljnwx.main_thread)
      (f)
      (let [p (promise)
-           id (later! #(deliver p (guarded (f))))
+           id (enqueue! #(deliver p (guarded (f))) p)
            [status v] (cpp/cljnwx.wait_for p (cpp/cast cpp/long timeout-ms) [:timeout])]
-       (case status
-         :ok v
-         :error (throw v)
-         (if (get-in (first (swap-vals! state update :jobs dissoc id)) [:jobs id])
-           (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))
-           ;; Claimed by the wx thread before the deadline: it is running.
-           (let [[status v] @p]
-             (if (= :ok status) v (throw v)))))))))
+       (try
+         (case status
+           :ok v
+           :error (throw v)
+           (if (get-in (first (swap-vals! state update :jobs dissoc id)) [:jobs id])
+             (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))
+             ;; Claimed by the wx thread, or dropped by a stopping run!,
+             ;; which then fails p: either way p is delivered.
+             (let [[status v] @p]
+               (if (= :ok status) v (throw v)))))
+         (finally (swap! state update :waiting dissoc id)))))))
 
 (defn- live! [id]
   (when-not (and (integer? id) (cpp/cljnwx.alive (cpp/cast cpp/long id)))
@@ -271,7 +279,10 @@
        (later! #(do (println "smoke: shown windows" (cpp/cljnwx.shown_windows))
                     (cpp/cljnwx.quit))))
      (cpp/cljnwx.loop)
-     (finally (swap! state assoc :phase :stopped :jobs {})))))
+     (finally
+       (let [[{:keys [waiting]}] (swap-vals! state assoc :phase :stopped :jobs {} :waiting {})
+             stopped [:error (ex-info "wx stopped before running the job" {})]]
+         (doseq [p (vals waiting)] (deliver p stopped)))))))
 
 (defonce ^:private constructors (atom {}))
 
