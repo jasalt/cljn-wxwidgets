@@ -9,6 +9,10 @@
 
 (defonce ^:private widgets (atom {}))
 
+;; id -> {key cleanup}: library-internal destroy callbacks, kept apart from
+;; the single replaceable :destroy handler.
+(defonce ^:private cleanups (atom {}))
+
 ;; timer id -> owner window id
 (defonce ^:private timer-owners (atom {}))
 
@@ -89,13 +93,17 @@
             (let [[status v] (guarded (f))]
               (when (= :error status) (report! v {:phase :job :job id})))
             nil)
-    "destroy" (let [cleanup (get-in @handlers [id :destroy])
-                    owned (vec (for [[t owner] @timer-owners :when (= owner id)] t))]
+    "destroy" (let [handler (get-in @handlers [id :destroy])
+                    internal (vals (clojure.core/get (first (swap-vals! cleanups dissoc id)) id))
+                    owned (vec (for [[t owner] @timer-owners :when (= owner id)] t))
+                    e {:type :destroy :source id}]
                 ;; Native timers are already stopped; drop their handlers.
                 (swap! handlers #(apply dissoc % id owned))
                 (swap! timer-owners #(apply dissoc % owned))
                 (swap! widgets dissoc id)
-                (when cleanup (cleanup {:type :destroy :source id}))
+                (doseq [f (cond-> (vec internal) handler (conj handler))]
+                  (let [[status v] (guarded (f e))]
+                    (when (= :error status) (report! v {:phase :handler :event e}))))
                 nil)
     (let [type (keyword event)
           e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
@@ -188,6 +196,13 @@
            (swap! widgets assoc-in [id :bound event] true))
          (swap! handlers assoc-in [id event] f)
          id)))
+
+(defn on-destroy!
+  "Call (f {:type :destroy :source id}) when id is destroyed, independently
+   of its :destroy handler. One callback per key; for libraries built on
+   this one, so application handlers never replace their cleanup."
+  [id key f]
+  (gui (fn [] (live! id) (swap! cleanups assoc-in [id key] f) id)))
 
 (defn off! [id event]
   (gui (fn [] (live! id) (swap! handlers update id dissoc event) id)))

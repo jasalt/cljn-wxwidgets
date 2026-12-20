@@ -91,5 +91,5 @@
                  (let [v (get-in new path)]
                    (when (not= (get-in old path) v)
                      (wx/later! #(when (wx/alive? id) (wx/set! id :value (str v))))))))
-    (wx/on! id :destroy (fn [_] (stop)))
+    (wx/on-destroy! id key (fn [_] (stop)))
     stop))

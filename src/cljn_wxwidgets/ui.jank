@@ -70,7 +70,7 @@
             (swap! app assoc :tree next-tree)
             (when (not= (:id tree) (:id next-tree))
               (when show (wx/show! (:id next-tree)))
-              (wx/on! (:id next-tree) :destroy
+              (wx/on-destroy! (:id next-tree) app
                       (fn [{:keys [source]}]
                         (when (= source (root app))
                           (swap! app dissoc :tree)

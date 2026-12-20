@@ -109,7 +109,7 @@ Widgets, their properties (`wx/get`, `wx/set!`, view options) and events:
 | `Slider` | `:min`, `:max`, `:value` | `:change` with the value |
 | `Canvas` (or any `Panel`) | | `:paint`; `:mouse-down`, `:mouse-up`, `:motion`, `:leave` with `:button` (`:left`, `:right`, `:none`), `:x`, `:y`; `:key-down` with `:key` |
 
-Every widget has `:enabled` and `:min-size [w h]` (-1 leaves a dimension to wx), and every widget fires `:destroy`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
+Every widget has `:enabled` and `:min-size [w h]` (-1 leaves a dimension to wx), and every widget fires `:destroy`. Like other events, `:destroy` has one replaceable handler; code layered on the library (such as `ui/mount!`) registers its cleanup with `(wx/on-destroy! id key f)` instead, so an application handler never replaces it. Errors from either reach `on-error`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
 
 A `:paint` handler draws with `(wx/paint! commands)`: `[:background "#rrggbb"]` and `[:polyline "#rrggbb" width [[x y] ...]]`. The whole list is checked before anything is drawn. The drawing surface exists only while the handler runs, so `paint!` anywhere else throws. `(wx/repaint! id)` schedules a paint. Mouse and key handlers run before wx's default handling, which still happens; a `Canvas` takes keyboard focus when clicked.
 

@@ -42,6 +42,24 @@
       (wx/destroy! frame)
       (and gone again))))
 
+(defn- app-destroy-handler
+  "An application :destroy handler on a mounted root does not replace the
+   mount's cleanup, and both run. Its errors reach on-error."
+  []
+  (let [a (atom 0)
+        app (ui/mount! nil (fn [] [wx/Frame {:title (str @a)}]) {:watch [a]})
+        root (ui/root app)
+        ran (atom false)
+        errors (atom [])]
+    (wx/on! root :destroy (fn [_] (reset! ran true) (throw (ex-info "cleanup boom" {}))))
+    (reset! wx/on-error (fn [e _] (swap! errors conj (ex-message e))))
+    (wx/destroy! root)
+    (cpp/wxtest.pump (cpp/cast cpp/long 100))
+    (reset! wx/on-error wx/print-error)
+    (and (check "app :destroy handler runs" @ran)
+         (check "mount ends with its root" (and (nil? (ui/root app)) (nil? (:view @app))))
+         (check "destroy handler errors reach on-error" (= ["cleanup boom"] @errors)))))
+
 (defn- lone-child-fills
   "A Frame's single Panel fills the frame in both directions."
   []
@@ -87,7 +105,7 @@
                                 (let [valid (and (check "coalesced, no echo"
                                                         (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
                                                  (removed-props)
-                                                 (lone-child-fills) (nil-view)
+                                                 (lone-child-fills) (nil-view) (app-destroy-handler)
                                                  (controlled-value))]
                                   (ui/unmount! app)
                                   (reset! n 42)
