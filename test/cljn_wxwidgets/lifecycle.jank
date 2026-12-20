@@ -12,6 +12,7 @@
         child (cpp/cljnwx.button (cpp/cast cpp/long frame) (cpp/wxString. "Click"))
         field (cpp/cljnwx.field (cpp/cast cpp/long frame))
         tc (cpp/cast (:* cpp/wxTextCtrl) (cpp/cljnwx.at field))]
+    (check (= :Frame (wx/widget-type wx/Frame)))
     (cpp/.ChangeValue tc (cpp/wxString.FromUTF8 "ä"))
     (check (= "ä" (cpp/cljnwx.utf8 (cpp/.GetValue tc))))
     (cpp/.Destroy tc)

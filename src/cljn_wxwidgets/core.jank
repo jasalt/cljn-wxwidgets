@@ -62,3 +62,21 @@
      (when start-nrepl (start-nrepl))
      (cpp/cljnwx.loop)
      (finally (swap! state assoc :phase :stopped :jobs {})))))
+
+(defonce ^:private constructors (atom {}))
+
+(defn widget-type [constructor]
+  ;; The JIT replaces deferred functions on first call. Both identities
+  ;; denote the same registered constructor, including across reloads.
+  (or (clojure.core/get @constructors constructor)
+      (clojure.core/get @constructors (:name (meta constructor)))))
+
+(defmacro defwidget [sym doc args & body]
+  `(do
+     (defn ~sym ~doc ~args (gui (fn [] ~@body)))
+     (swap! constructors assoc ~sym ~(keyword (name sym))
+            ~(str *ns* "/" sym) ~(keyword (name sym)))
+     (var ~sym)))
+
+(defwidget Frame "Create a top-level window and return its handle." [opts]
+  (cpp/cljnwx.frame (cpp/cljnwx.text (cpp/cast cpp/std.string (str (:title opts))))))
