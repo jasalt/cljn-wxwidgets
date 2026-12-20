@@ -37,8 +37,9 @@
 
 (defn dispatch! [id event value]
   (case event
-    "job" (when-let [f (get-in @state [:jobs id])]
-            (swap! state update :jobs dissoc id)
+    ;; Claiming removes the job atomically: a gui caller that timed out has
+    ;; already removed it, so a late job never runs.
+    "job" (when-let [f (get-in (first (swap-vals! state update :jobs dissoc id)) [:jobs id])]
             (let [[status v] (guarded (f))]
               (when (= :error status) (report! v {:phase :job :job id})))
             nil)
@@ -67,7 +68,9 @@
     id))
 
 (defn gui
-  "Return (f) on the wx thread. Timeout cancels queued, not running, work."
+  "Return (f) on the wx thread. On timeout, work that has not started never
+   runs and the call throws. Work that already started is waited for, so
+   the caller never sees a timeout for work that took effect."
   ([f] (gui f 5000))
   ([f timeout-ms]
    (when-not (= :running (:phase @state))
@@ -80,8 +83,11 @@
        (case status
          :ok v
          :error (throw v)
-         (do (swap! state update :jobs dissoc id)
-             (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))))))))
+         (if (get-in (first (swap-vals! state update :jobs dissoc id)) [:jobs id])
+           (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))
+           ;; Claimed by the wx thread before the deadline: it is running.
+           (let [[status v] @p]
+             (if (= :ok status) v (throw v)))))))))
 
 (defn- live! [id]
   (when-not (and (integer? id) (cpp/cljnwx.alive (cpp/cast cpp/long id)))

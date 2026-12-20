@@ -67,6 +67,34 @@
         (reset! done true)
         (finally (wx/quit!))))))
 
+(defn- outcome [f]
+  (try (f) (catch cpp/jank.runtime.object_ref e (if (:timeout-ms (ex-data e)) :timed-out e))))
+
+(defn- wait
+  "Value of promise p, or timeout after ms. (deref p ms v) returns nil in
+   this ClojureNative build, so use the library's native wait."
+  [p ms timeout]
+  (cpp/cljnwx.wait_for p (cpp/cast cpp/long ms) timeout))
+
+(defn- late-gui-jobs
+  "Called from setup, before the loop runs. A gui job still queued at its
+   deadline never runs. A job that started before its deadline is waited
+   for rather than reported as a timeout. Delivers the checks to ok."
+  [ok]
+  (let [ran (atom 0) first-done (promise) started (promise) release (promise) result (promise)]
+    (future
+      (let [queued (outcome #(wx/gui (fn [] (swap! ran inc) :ran) 20))]
+        (deliver first-done true)
+        (deliver result [queued (outcome #(wx/gui (fn [] (deliver started true) @release :finished) 20))])))
+    ;; Releases the running job only after its deadline has passed.
+    (future (when (wait started 5000 false) (cpp/wxMilliSleep (cpp/cast cpp/ulong 100))) (deliver release true))
+    ;; The loop is not running yet, so the first job is still queued at its deadline.
+    (check (wait first-done 5000 false))
+    ;; The worker delivers off the main thread; check once it has, without
+    ;; blocking the loop that runs its second job.
+    (future (deliver ok (and (= [:timed-out :finished] (wait result 5000 :hung)) (= 0 @ran)))))
+  nil)
+
 (defn- job-errors!
   "A failing job reaches on-error with its message and data; later jobs run."
   [ok]
@@ -79,15 +107,17 @@
                  (reset! ok (and (= [["boom" {:k 1} :job]] @errors) @after))))))
 
 (defn -main [& _]
-  (let [done (atom false) jobs-ok (atom false)]
+  (let [done (atom false) jobs-ok (atom false) late-ok (promise)]
     (wx/run! (fn []
                ;; Hold setup until the worker times out, before the loop drains jobs.
                (check @(future (try (wx/gui (fn [] false) 20)
                                     (catch cpp/jank.runtime.object_ref e
                                       (= 20 (:timeout-ms (ex-data e)))))))
+               (late-gui-jobs late-ok)
                (job-errors! jobs-ok)
                (wx/later! #(exercise! done)))
              {:keep-alive? true})
     (check @done)
     (check @jobs-ok)
+    (check (wait late-ok 5000 false))
     (println "ok: lifecycle")))
