@@ -1,0 +1,57 @@
+(ns cljn-wxwidgets.typing
+  "Keyboard input through the X server into mounted Temperature: text, caret
+   and edit deliveries survive the refresh after every keystroke."
+  (:require [cljn-wxwidgets.core :as wx]
+            [mounted.temperature :as mt])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok (swap! failures conj label) (println "typing check failed:" label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+
+(defn- fields [frame]
+  (loop [todo [frame] out []]
+    (if-let [[id & more] (seq todo)]
+      (recur (into (vec more) (wx/children id))
+             (cond-> out (= :TextCtrl (:type (wx/info id))) (conj id)))
+      (sort out))))
+
+(defn- snapshot [c f] [(wx/get c :value) (wx/get f :value) (cpp/wxtest.caret_at (n c))])
+
+(defn- exercise []
+  (let [frame (mt/open!)
+        [c f] (fields frame)
+        edits (atom [])
+        dispatch wx/dispatch!]
+    (alter-var-root #'wx/dispatch! (constantly (fn [id event value]
+                                                 (when (= "edit" event) (swap! edits conj [id value]))
+                                                 (dispatch id event value))))
+    (cpp/wxtest.focus (n c))
+    (check "focus" (cpp/wxtest.focused (n c)))
+    ;; Each key is followed by event processing, so mounted refreshes run
+    ;; between keystrokes as they would for a person typing.
+    (cpp/wxtest.keys "-")
+    (check "partial minus" (= ["-" "" 1] (snapshot c f)))
+    (cpp/wxtest.keys "1")
+    (check "-1" (= ["-1" "30.2" 2] (snapshot c f)))
+    (cpp/wxtest.key (cpp/wxtest.key_left))
+    (cpp/wxtest.keys "2")
+    (check "mid-string insert keeps caret" (= ["-21" "-5.8" 2] (snapshot c f)))
+    (cpp/wxtest.key (cpp/wxtest.key_end))
+    (cpp/wxtest.keys ".")
+    (check "trailing dot kept" (= ["-21." "-5.8" 4] (snapshot c f)))
+    (check "still focused" (cpp/wxtest.focused (n c)))
+    (check "one edit per keystroke, none from peer writes"
+           (= [[c "-"] [c "-1"] [c "-21"] [c "-21."]] @edits))
+    (alter-var-root #'wx/dispatch! (constantly dispatch))
+    (wx/destroy! frame)))
+
+(defn -main [& _]
+  (let [done (atom false)]
+    (wx/run! (fn [] (wx/later! (fn [] (try (exercise) (reset! done true) (finally (wx/quit!))))))
+             {:keep-alive? true})
+    (when (and @done (empty? @failures)) (println "ok: typing"))))

@@ -1,6 +1,7 @@
 #pragma once
 #include "cljn_wxwidgets/native.hpp"
 #include <stdexcept>
+#include <wx/uiaction.h>
 
 // Test input that travels through wx event dispatch and the Bind handlers,
 // never by calling cljn-wxwidgets.core/dispatch! directly.
@@ -42,6 +43,28 @@ namespace wxtest {
     e.SetString(c->GetString(index));
     c->ProcessWindowEvent(e);
   }
+
+  // Real keyboard input through the X server (wxUIActionSimulator):
+  // focus the field, then type each character and let wx process it.
+  inline void focus(long id) {
+    auto *w = cljnwx::at(id);
+    wxGetTopLevelParent(w)->Raise();
+    w->SetFocus();
+    for (int i = 0; i < 20; ++i) { wxYield(); wxMilliSleep(10); }
+  }
+  inline bool focused(long id) { return wxWindow::FindFocus() == cljnwx::at(id); }
+  inline void keys(std::string const &text) {
+    wxUIActionSimulator sim;
+    sim.Text(text.c_str());
+    for (int i = 0; i < 20; ++i) { wxYield(); wxMilliSleep(10); }
+  }
+  inline void key(int code) {
+    wxUIActionSimulator sim;
+    sim.Char(code);
+    for (int i = 0; i < 20; ++i) { wxYield(); wxMilliSleep(10); }
+  }
+  inline int key_left() { return WXK_LEFT; }
+  inline int key_end() { return WXK_END; }
 
   // Close as the window manager does; false when a handler vetoed.
   inline bool close(long id) { return cljnwx::at(id)->Close(); }
