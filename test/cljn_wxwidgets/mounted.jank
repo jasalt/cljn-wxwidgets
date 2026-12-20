@@ -34,6 +34,25 @@
     (ui/unmount! app)
     (check (str "lone child fills " sizes) (= outer inner))))
 
+(defn- controlled-value
+  "Text stored from :edit survives an unrelated re-render; text the view
+   ignores is replaced, as README 'State ownership' describes."
+  []
+  (let [state (atom {:name "" :other 0})
+        app (ui/mount! nil (fn [] [wx/Frame {:title (str (:other @state))}
+                                   [wx/TextCtrl {:key :kept :value (:name @state)
+                                                 :on {:edit #(swap! state assoc :name (:value %))}}]
+                                   [wx/TextCtrl {:key :fixed :value "fixed"}]])
+                       {:watch []})
+        [kept fixed] (wx/children (ui/root app))]
+    (cpp/wxtest.edit (cpp/cast cpp/long kept) "typed")
+    (cpp/wxtest.edit (cpp/cast cpp/long fixed) "typed")
+    (swap! state update :other inc)
+    (#'ui/refresh! app)
+    (let [result [(wx/get kept :value) (wx/get fixed :value)]]
+      (ui/unmount! app)
+      (check (str "controlled value " result) (= ["typed" "fixed"] result)))))
+
 (defn -main [& _]
   (let [n (atom 0) edits (atom 0) renders (atom 0) passed (atom false)
         view (fn [] (swap! renders inc)
@@ -48,7 +67,8 @@
                                 (let [valid (and (check "coalesced, no echo"
                                                         (and (= 2 @renders) (= "-" (wx/get field :value)) (zero? @edits)))
                                                  (removed-props)
-                                                 (lone-child-fills))]
+                                                 (lone-child-fills)
+                                                 (controlled-value))]
                                   (ui/unmount! app)
                                   (reset! n 42)
                                   (reset! passed (and valid (check "unmount stops renders"

@@ -120,6 +120,15 @@ Each property has one owner:
 
 For shared text, the renderer compares the new value with the control's current text and writes only when they differ. It writes without generating an edit event (`ChangeValue`), so an application update never comes back as a user edit, and typing is not disrupted when the state already matches.
 
+In mounted views, `:value` and `:selection` are controlled: every render makes the control match the view. Store each edit in state from `:edit` (or `:select`), so the view already holds what the user typed:
+
+```clojure
+[wx/TextCtrl {:value (:name @state)
+              :on {:edit #(swap! state assoc :name (:value %))}}]
+```
+
+If the view passes a `:value` that ignores edits, the next render, even one caused by an unrelated atom, replaces the typed text. To leave the text to the user, omit `:value`. A property the view stops passing returns to its default (`:enabled true`, `:invalid false`, empty text).
+
 Mounted views re-render on explicit atom watches; there is no automatic dependency tracking. A reactive layer with derived values and bindings is a later research experiment, optional for both styles.
 
 ## Lifecycle
