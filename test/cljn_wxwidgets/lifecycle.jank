@@ -12,6 +12,9 @@
         child (cpp/cljnwx.button (cpp/cast cpp/long frame) (cpp/wxString. "Click"))
         field (cpp/cljnwx.field (cpp/cast cpp/long frame))
         tc (cpp/cast (:* cpp/wxTextCtrl) (cpp/cljnwx.at field))]
+    (check (= "Hello" (wx/get frame :title)))
+    (wx/set! frame :title "Ä")
+    (check (= "Ä" (wx/get frame :title)))
     (check (= :Frame (wx/widget-type wx/Frame)))
     (cpp/.ChangeValue tc (cpp/wxString.FromUTF8 "ä"))
     (check (= "ä" (cpp/cljnwx.utf8 (cpp/.GetValue tc))))
@@ -31,13 +34,15 @@
     (wx/on! frame :close wx/veto!)
     (check (not (cpp/.Close window)))
     (wx/off! frame :close)
-    (cpp/.Destroy window)
+    (wx/destroy! frame)
     (check (cpp/cljnwx.alive (cpp/cast cpp/long frame)))
     (future
       (try
         (check (wx/gui #(boolean (cpp/cljnwx.main_thread))))
         (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long frame))))))
         (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long child))))))
+        (check (not (wx/alive? frame)))
+        (check (try (wx/show! frame) false (catch cpp/jank.runtime.object_ref _ true)))
         (check (> (hello/open!) frame))
         (reset! done true)
         (finally (wx/quit!))))))

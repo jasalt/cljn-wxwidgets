@@ -112,5 +112,63 @@
             ~(str *ns* "/" sym) ~(keyword (name sym)))
      (var ~sym)))
 
+(defn alive? [id]
+  (gui #(and (integer? id) (boolean (cpp/cljnwx.alive (cpp/cast cpp/long id))))))
+
+(defn info [id] (gui #(assoc (clojure.core/get @widgets (live! id)) :id id)))
+
+(defn children [id]
+  (gui (fn [] (live! id) (vec (sort (for [[child data] @widgets :when (= id (:parent data))] child))))))
+
+(defn destroy! [id]
+  (gui #(boolean (cpp/.Destroy (cpp/cljnwx.at (cpp/cast cpp/long (live! id)))))))
+
+(defn show! [id]
+  (gui (fn [] (cpp/.Show (cpp/cljnwx.at (cpp/cast cpp/long (live! id)))) id)))
+
+(defn- property! [id k]
+  (let [t (:type (info id))]
+    (when-not (or (= k :enabled)
+                  (case t
+                    :Frame (= k :title)
+                    (:Button :StaticText) (= k :label)
+                    :TextCtrl (#{:value :read-only} k)
+                    false))
+      (throw (ex-info "Unsupported widget property" {:id id :type t :key k})))
+    k))
+
+(defn get [id k]
+  (gui (fn []
+         (property! id k)
+         (let [w (cpp/cljnwx.at (cpp/cast cpp/long id))]
+           (case k
+             :enabled (boolean (cpp/.IsThisEnabled w))
+             :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxFrame) w)))
+             :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
+             :value (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w)))
+             :read-only (not (cpp/.IsEditable (cpp/cast (:* cpp/wxTextCtrl) w))))))))
+
+(defn set! [id k v]
+  (gui (fn []
+         (when-not (= v (get id k))
+           (let [w (cpp/cljnwx.at (cpp/cast cpp/long id))]
+             (case k
+               :enabled (cpp/.Enable w (cpp/cast cpp/bool (boolean v)))
+               :title (cpp/.SetTitle (cpp/cast (:* cpp/wxFrame) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :value (cpp/.ChangeValue (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v))))))
+         id)))
+
+(defn- register! [id t parent opts]
+  (cpp/cljnwx.watch_destroy (cpp/cast cpp/long id))
+  (swap! widgets assoc id {:type t :parent parent :layout (select-keys opts [:grow :align])})
+  (try
+    (doseq [[k v] (dissoc opts :grow :align :key :on)]
+      (cljn-wxwidgets.core/set! id k v))
+    (doseq [[event f] (:on opts)] (on! id event f))
+    id
+    (catch cpp/jank.runtime.object_ref e (destroy! id) (throw e))))
+
 (defwidget Frame "Create a top-level window and return its handle." [opts]
-  (cpp/cljnwx.frame (cpp/cljnwx.text (cpp/cast cpp/std.string (str (:title opts))))))
+  (register! (cpp/cljnwx.frame (cpp/wxString. "")) :Frame nil opts))

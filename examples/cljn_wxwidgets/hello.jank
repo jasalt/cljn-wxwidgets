@@ -1,11 +1,6 @@
 (ns cljn-wxwidgets.hello
-  (:require [cljn-wxwidgets.core :as wx])
-  (:include "cljn_wxwidgets/native.hpp"))
+  (:require [cljn-wxwidgets.core :as wx]))
 
-(defn open! []
-  (wx/gui (fn []
-            (let [id (wx/Frame {:title "Hello"})]
-              (cpp/.Show (cpp/cljnwx.at (cpp/cast cpp/long id)))
-              id))))
+(defn open! [] (wx/show! (wx/Frame {:title "Hello"})))
 
 (defn -main [& _] (wx/run! open!))
