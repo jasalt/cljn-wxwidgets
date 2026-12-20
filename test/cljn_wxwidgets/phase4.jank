@@ -1,0 +1,128 @@
+(ns cljn-wxwidgets.phase4
+  "Phase 4 checks (docs/plan.md): reset ordering, selection identity and
+   closing a window with queued work, for Timer and CRUD in both styles."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui]
+            [domain.timer :as timer]
+            [domain.crud :as crud]
+            [handles.timer :as htm]
+            [mounted.timer :as mtm]
+            [handles.crud :as hcr]
+            [mounted.crud :as mcr])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "phase4 check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- pump [ms] (cpp/wxtest.pump (cpp/cast cpp/long ms)))
+
+(defn- descendants-by-type [frame]
+  (let [all (loop [todo [frame] out []]
+              (if-let [[id & more] (seq todo)]
+                (recur (into (vec more) (wx/children id)) (conj out id))
+                out))]
+    (group-by #(:type (wx/info %)) (sort all))))
+
+;; Reset ordering: a tick on either side of Reset may change elapsed time,
+;; but the UI must match the domain oracle for the order that happened.
+(defn- timer-order [style open! order]
+  (let [clock (atom 0.0)
+        frame (open! #(deref clock))
+        {[gauge] :Gauge [reset] :Button labels :StaticText} (descendants-by-type frame)
+        elapsed (first (filter #(re-matches #"[0-9.]+s" (wx/get % :label)) labels))
+        t (cpp/wxtest.timer_of (n frame))
+        tick! (fn [s] (reset! clock s) (cpp/wxtest.notify (n t)))
+        oracle (atom timer/initial)
+        last (atom 0.0)
+        o-tick (fn [s] (swap! oracle timer/tick (- s @last)) (reset! last s))]
+    (tick! 2.0) (o-tick 2.0)
+    (doseq [step order]
+      (case step
+        :tick (do (tick! 4.0) (o-tick 4.0))
+        :reset (do (cpp/wxtest.click (n reset)) (swap! oracle timer/reset))))
+    (pump 50)
+    (let [want [(timer/label @oracle) (long (* htm/gauge-range (timer/progress @oracle)))]
+          got [(wx/get elapsed :label) (wx/get gauge :value)]]
+      (check [style :reset-order order want got] (= want got)))
+    (wx/destroy! frame)))
+
+;; Close with queued work: a pending tick, later! job and mounted refresh
+;; after the close run no callback into the dead window and raise nothing.
+(defn- close-with-queued [style open!]
+  (let [errors (atom [])
+        previous @wx/on-error
+        clock (atom 0.0)
+        frame (if (#{:handles-timer :mounted-timer} style) (open! #(deref clock)) (open!))
+        t (cpp/wxtest.timer_of (n frame))
+        {[button] :Button labels :StaticText} (descendants-by-type frame)
+        texts (fn [] (mapv #(wx/get % :label) labels))]
+    (reset! wx/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx])))
+    ;; Queue a user click and a job that touches the window, then close.
+    (wx/later! #(when (wx/alive? button) (cpp/wxtest.click (n button))))
+    (cpp/wxtest.close_only (n frame))
+    (let [before (texts)
+          dispatch wx/dispatch!
+          ticks (atom 0)]
+      ;; A tick wx delivers before the deferred deletion reaches no handler
+      ;; and changes nothing.
+      (when (pos? t)
+        (alter-var-root #'wx/dispatch! (constantly (fn [id event value]
+                                                     (when (= "tick" event) (swap! ticks inc))
+                                                     (dispatch id event value))))
+        (reset! clock 5.0)
+        (cpp/wxtest.notify (n t))
+        (alter-var-root #'wx/dispatch! (constantly dispatch))
+        (check [style :no-tick-after-close] (and (zero? @ticks) (= before (texts))))))
+    (pump 200)
+    (reset! wx/on-error previous)
+    (check [style :closed-gone] (not (wx/alive? frame)))
+    (check [style :closed-timer-stopped] (or (zero? t) (not (wx/timer-running? t))))
+    (check [style :closed-no-errors @errors] (empty? @errors))))
+
+;; Selection identity under a change from outside the list: a mounted CRUD
+;; whose database is edited elsewhere keeps the same person selected.
+(defn- crud-identity []
+  (let [state (atom (assoc mcr/initial :selected 1 :name "Max" :surname "Mustermann"))
+        app (ui/mount! nil #(mcr/view state) {:watch [state]})
+        {[list] :ListBox} (descendants-by-type (ui/root app))
+        sel (fn [] [(wx/get list :items) (wx/get list :selection)])]
+    (check [:mounted :identity-initial] (= [["Emil, Hans" "Mustermann, Max" "Tisch, Roman"] 1] (sel)))
+    ;; From another thread: insert a person sorting before Max.
+    @(future (swap! state update :db crud/create {:name "Al" :surname "Adams"}))
+    (pump 50)
+    (check [:mounted :identity-after-insert]
+           (= [["Adams, Al" "Emil, Hans" "Mustermann, Max" "Tisch, Roman"] 2] (sel)))
+    ;; Delete the row above: Max moves up and stays selected.
+    @(future (swap! state update :db crud/delete 0))
+    (pump 50)
+    (check [:mounted :identity-after-delete] (= [["Adams, Al" "Mustermann, Max" "Tisch, Roman"] 1] (sel)))
+    ;; Deleting Max himself clears the selection instead of moving it.
+    @(future (swap! state (fn [s] (-> s (update :db crud/delete 1)
+                                       (assoc :selected (crud/visible-selection (crud/delete (:db s) 1) "" 1))))))
+    (pump 50)
+    (check [:mounted :identity-after-own-delete] (= [["Adams, Al" "Tisch, Roman"] -1] (sel)))
+    (ui/unmount! app)))
+
+(defn -main [& _]
+  (wx/run! (fn []
+             (wx/later!
+              (fn []
+                (try
+                  (doseq [[style open!] [[:handles htm/open!] [:mounted mtm/open!]]
+                          order [[:tick :reset] [:reset :tick] [:reset :reset :tick] [:tick :tick :reset]]]
+                    (timer-order style open! order))
+                  (doseq [[style open!] [[:handles-timer htm/open!] [:mounted-timer mtm/open!]
+                                         [:handles-crud hcr/open!] [:mounted-crud mcr/open!]]]
+                    (close-with-queued style open!))
+                  (crud-identity)
+                  (catch cpp/jank.runtime.object_ref e
+                    (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                  (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: phase4")))
