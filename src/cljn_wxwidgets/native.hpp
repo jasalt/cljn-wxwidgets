@@ -52,6 +52,7 @@ namespace cljnwx {
   inline long button(long parent, wxString const &label) {
     return put(new wxButton(at(parent), wxID_ANY, label));
   }
+  inline long choice(long parent) { return put(new wxChoice(at(parent), wxID_ANY)); }
   inline long panel(long parent) { return put(new wxPanel(at(parent))); }
   inline long label(long parent) { return put(new wxStaticText(at(parent), wxID_ANY, "")); }
   inline long field(long parent) {
@@ -94,6 +95,11 @@ namespace cljnwx {
   }
   inline void bind_click(long id) {
     at(id)->Bind(wxEVT_BUTTON, [id](wxCommandEvent &) { dispatch(id, "click"); });
+  }
+  inline void bind_select(long id) {
+    at(id)->Bind(wxEVT_CHOICE, [id](wxCommandEvent &e) {
+      dispatch(id, "select", wxString::Format("%d", e.GetSelection()));
+    });
   }
   inline void bind_edit(long id) {
     at(id)->Bind(wxEVT_TEXT, [id](wxCommandEvent &e) { dispatch(id, "edit", e.GetString()); });

@@ -22,6 +22,11 @@
     (wx/layout! panel (wx/VBox {} field (wx/HBox {} label child)))
     (check (= [child label field] (wx/children panel)))
     (check (= "Name" (wx/get label :label)))
+    (let [choice (wx/Choice {:selection 1 :items ["one" "two"]} panel)]
+      (check (= 1 (wx/get choice :selection)))
+      (wx/set! choice :selection 0)
+      (check (= 0 (wx/get choice :selection)))
+      (wx/destroy! choice))
     (wx/on! field :edit #(swap! edits conj (:value %)))
     (wx/set! field :value "ä")
     (check (= "ä" (wx/get field :value)))

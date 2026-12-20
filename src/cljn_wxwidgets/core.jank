@@ -23,7 +23,8 @@
             (f))
     "destroy" (do (swap! handlers dissoc id) (swap! widgets dissoc id) nil)
     (let [type (keyword event)
-          e (cond-> {:type type :source id} (= type :edit) (assoc :value value))
+          e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
+                                          (= type :select) (assoc :value (parse-long value)))
           veto (atom false)]
       (when-let [handler (get-in @handlers [id type])]
         (binding [*delivery* {:event e :veto veto}]
@@ -72,6 +73,7 @@
              (case event
                :click (cpp/cljnwx.bind_click n)
                :edit (cpp/cljnwx.bind_edit n)
+               :select (cpp/cljnwx.bind_select n)
                :close (cpp/cljnwx.bind_close n)
                (throw (ex-info "Unknown event" {:event event}))))
            (swap! widgets assoc-in [id :bound event] true))
@@ -133,6 +135,7 @@
                     :Frame (= k :title)
                     (:Button :StaticText) (= k :label)
                     :TextCtrl (#{:value :read-only} k)
+                    :Choice (#{:items :selection} k)
                     false))
       (throw (ex-info "Unsupported widget property" {:id id :type t :key k})))
     k))
@@ -146,6 +149,8 @@
              :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxFrame) w)))
              :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
              :value (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w)))
+             :selection (cpp/.GetSelection (cpp/cast (:* cpp/wxChoice) w))
+             :items (get-in @widgets [id :items] [])
              :read-only (not (cpp/.IsEditable (cpp/cast (:* cpp/wxTextCtrl) w))))))))
 
 (defn set! [id k v]
@@ -157,6 +162,14 @@
                :title (cpp/.SetTitle (cpp/cast (:* cpp/wxFrame) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :value (cpp/.ChangeValue (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :selection (do (when-not (<= -1 v (dec (count (get id :items))))
+                                (throw (ex-info "Selection out of range" {:selection v})))
+                              (cpp/.SetSelection (cpp/cast (:* cpp/wxChoice) w) (cpp/cast cpp/int v)))
+               :items (let [choice (cpp/cast (:* cpp/wxChoice) w)]
+                        (cpp/.Clear choice)
+                        (doseq [item v]
+                          (cpp/.Append choice (cpp/cljnwx.text (cpp/cast cpp/std.string item))))
+                        (swap! widgets assoc-in [id :items] (vec v)))
                :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v))))))
          id)))
 
@@ -164,7 +177,8 @@
   (cpp/cljnwx.watch_destroy (cpp/cast cpp/long id))
   (swap! widgets assoc id {:type t :parent parent :layout (select-keys opts [:grow :align])})
   (try
-    (doseq [[k v] (dissoc opts :grow :align :key :on)]
+    (when (contains? opts :items) (cljn-wxwidgets.core/set! id :items (:items opts)))
+    (doseq [[k v] (dissoc opts :grow :align :key :on :items)]
       (cljn-wxwidgets.core/set! id k v))
     (doseq [[event f] (:on opts)] (on! id event f))
     id
@@ -184,6 +198,9 @@
 
 (defwidget TextCtrl "Create a text field. Application writes do not fire :edit." [opts parent]
   (register! (cpp/cljnwx.field (cpp/cast cpp/long (live! parent))) :TextCtrl parent opts))
+
+(defwidget Choice "Create a single-selection dropdown." [opts parent]
+  (register! (cpp/cljnwx.choice (cpp/cast cpp/long (live! parent))) :Choice parent opts))
 
 (defn HBox [opts & children] (into [HBox opts] children))
 
