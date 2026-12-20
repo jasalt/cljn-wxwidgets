@@ -27,15 +27,19 @@ namespace cljnwx {
   inline bool main_thread() { return wxIsMainThread(); }
 
   // Main thread only. IDs are never reused, even after deferred deletion.
-  inline std::unordered_map<long, wxWeakRef<wxWindow>> windows;
+  // JIT modules may reference the registry before global initializers run.
+  inline auto &windows() {
+    static std::unordered_map<long, wxWeakRef<wxWindow>> table;
+    return table;
+  }
   inline long put(wxWindow *window) {
     static long last = 0;
-    windows[++last] = window;
+    windows()[++last] = window;
     return last;
   }
   inline wxWindow *at(long id) {
-    auto it = windows.find(id);
-    return it == windows.end() ? nullptr : it->second.get();
+    auto it = windows().find(id);
+    return it == windows().end() ? nullptr : it->second.get();
   }
   inline bool alive(long id) { return at(id) != nullptr; }
   inline wxString text(std::string const &s) { return wxString::FromUTF8(s); }

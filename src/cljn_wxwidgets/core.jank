@@ -1,0 +1,55 @@
+(ns cljn-wxwidgets.core
+  (:refer-clojure :exclude [get run!])
+  (:include "cljn_wxwidgets/native.hpp"))
+
+(defonce ^:private state (atom {:phase :new :last 0 :jobs {}}))
+
+(defn dispatch! [id event value]
+  (when (= event "job")
+    (when-let [f (get-in @state [:jobs id])]
+      (swap! state update :jobs dissoc id)
+      (f))))
+
+(defn later! [f]
+  (let [id (:last (swap! state
+                         (fn [{:keys [phase last] :as s}]
+                           (when-not (= phase :running)
+                             (throw (ex-info "wx is not running" {})))
+                           (-> s (assoc :last (inc last)) (assoc-in [:jobs (inc last)] f)))))]
+    (cpp/cljnwx.post (cpp/cast cpp/long id))
+    id))
+
+(defn gui
+  "Return (f) on the wx thread. Timeout cancels queued, not running, work."
+  ([f] (gui f 5000))
+  ([f timeout-ms]
+   (when-not (= :running (:phase @state))
+     (throw (ex-info "wx is not running" {})))
+   (if (cpp/cljnwx.main_thread)
+     (f)
+     (let [p (promise)
+           id (later! #(deliver p (try [:ok (f)]
+                                       (catch cpp/jank.runtime.object_ref e [:error e])
+                                       (catch :default _ [:error (ex-info "GUI callback failed" {})]))))
+           [status v] (cpp/cljnwx.wait_for p (cpp/cast cpp/long timeout-ms) [:timeout])]
+       (case status
+         :ok v
+         :error (throw v)
+         (do (swap! state update :jobs dissoc id)
+             (throw (ex-info "GUI thread timed out" {:timeout-ms timeout-ms}))))))))
+
+(defn quit! [] (gui #(cpp/cljnwx.quit)))
+
+(defn run!
+  "Run once on the main thread. Pass :start-nrepl in development only."
+  ([setup] (run! setup {}))
+  ([setup {:keys [start-nrepl keep-alive?]}]
+   (when-not (and (= :new (:phase @state))
+                  (cpp/cljnwx.init (cpp/cast cpp/bool (boolean (or start-nrepl keep-alive?)))))
+     (throw (ex-info "wx startup failed; run once on the main thread" {})))
+   (swap! state assoc :phase :running)
+   (try
+     (setup)
+     (when start-nrepl (start-nrepl))
+     (cpp/cljnwx.loop)
+     (finally (swap! state assoc :phase :stopped :jobs {})))))
