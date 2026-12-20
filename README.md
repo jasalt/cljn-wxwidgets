@@ -94,6 +94,20 @@ Both styles call the same one-argument function with a plain event map, such as 
 [wx/TextCtrl {:value @text :on {:edit edited!}}]      ; mounted
 ```
 
+Widgets, their properties (`wx/get`, `wx/set!`, view options) and events:
+
+| Widget | Properties | Events |
+|---|---|---|
+| `Frame` | `:title` | `:close` (vetoable) |
+| `Panel` | | |
+| `StaticText`, `Button` | `:label` | `:click` (Button) |
+| `TextCtrl` | `:value`, `:read-only`, `:invalid` | `:edit` with the text |
+| `Choice`, `ListBox` | `:items`, `:selection` (index, -1 for none) | `:select` with the index |
+| `Gauge` | `:range`, `:value` (0 to range) | |
+| `Slider` | `:min`, `:max`, `:value` | `:change` with the value |
+
+Every widget has `:enabled`, and every widget fires `:destroy`. Writes never fire the widget's own events. A value outside its range is rejected. Range properties (`:items`, `:range`, `:min`, `:max`) are written before `:value` and `:selection`, so one update can change both. Replacing `:items` clears the selection.
+
 Use one style per widget, not both. `wx/on!` replaces the previous handler for that event. In a view, a changed `:on` function replaces the old one and a removed entry unsubscribes.
 
 Helpers that ignore the event or take only its value are ordinary functions, usable in both styles:

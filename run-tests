@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export GDK_BACKEND=x11
-if (($# == 0)); then set -- smoke lifecycle native-events mounted scenarios typing reload examples; fi
+if (($# == 0)); then set -- smoke lifecycle native-events widgets mounted scenarios typing reload examples; fi
 for suite in "$@"; do
   if [[ $suite == examples ]]; then scripts/smoke-examples.sh; continue; fi
   if [[ $suite == reload ]]; then

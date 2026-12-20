@@ -50,7 +50,7 @@
                 nil)
     (let [type (keyword event)
           e (cond-> {:type type :source id} (= type :edit) (assoc :value value)
-                                          (= type :select) (assoc :value (parse-long value)))
+                                          (#{:select :change} type) (assoc :value (parse-long value)))
           veto (atom false)]
       (when-let [handler (get-in @handlers [id type])]
         (binding [*delivery* {:event e :veto veto}]
@@ -104,6 +104,7 @@
                :click (cpp/cljnwx.bind_click n)
                :edit (cpp/cljnwx.bind_edit n)
                :select (cpp/cljnwx.bind_select n)
+               :change (cpp/cljnwx.bind_change n)
                :close (cpp/cljnwx.bind_close n)
                (throw (ex-info "Unknown event" {:event event}))))
            (swap! widgets assoc-in [id :bound event] true))
@@ -169,51 +170,96 @@
                     :Frame (= k :title)
                     (:Button :StaticText) (= k :label)
                     :TextCtrl (#{:value :read-only :invalid} k)
-                    :Choice (#{:items :selection} k)
+                    (:Choice :ListBox) (#{:items :selection} k)
+                    :Gauge (#{:range :value} k)
+                    :Slider (#{:min :max :value} k)
                     false))
       (throw (ex-info "Unsupported widget property" {:id id :type t :key k})))
-    k))
+    t))
 
 (def defaults
-  "Value a property returns to when a mounted view stops passing it."
+  "Value a property returns to when a mounted view stops passing it.
+   Per-type entries override the shared ones; see default."
   {:enabled true :invalid false :read-only false :title "" :label ""
-   :value "" :items [] :selection -1})
+   :value "" :items [] :selection -1
+   :Gauge {:value 0 :range 100}
+   :Slider {:value 0 :min 0 :max 100}})
+
+(defn default [id k]
+  (let [t (:type (info id))]
+    (clojure.core/get (clojure.core/get defaults t) k (clojure.core/get defaults k))))
+
+(def ranges
+  "Properties that bound :value or :selection, written before them."
+  [:items :range :min :max])
+
+(defn- ordered
+  "[k v] pairs of opts with range properties first."
+  [opts]
+  (concat (for [k ranges :when (contains? opts k)] [k (clojure.core/get opts k)])
+          (apply dissoc opts ranges)))
+
+(defn- int-in! [k v lo hi]
+  (when-not (and (integer? v) (<= lo v hi))
+    (throw (ex-info "Property out of range" {k v :min lo :max hi})))
+  (cpp/cast cpp/int v))
 
 (defn get [id k]
   (gui (fn []
-         (property! id k)
-         (let [w (cpp/cljnwx.at (cpp/cast cpp/long id))]
+         (let [t (property! id k)
+               n (cpp/cast cpp/long id)
+               w (cpp/cljnwx.at n)]
            (case k
              :enabled (boolean (cpp/.IsThisEnabled w))
              :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxFrame) w)))
              :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
-             :value (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w)))
+             :value (case t
+                      :Gauge (cpp/.GetValue (cpp/cast (:* cpp/wxGauge) w))
+                      :Slider (cpp/.GetValue (cpp/cljnwx.slider_at n))
+                      (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w))))
+             :range (cpp/.GetRange (cpp/cast (:* cpp/wxGauge) w))
+             :min (cpp/.GetMin (cpp/cljnwx.slider_at n))
+             :max (cpp/.GetMax (cpp/cljnwx.slider_at n))
              :invalid (boolean (get-in @widgets [id :invalid]))
-             :selection (cpp/.GetSelection (cpp/cast (:* cpp/wxChoice) w))
+             :selection (cpp/cljnwx.selected_item n)
              :items (get-in @widgets [id :items] [])
              :read-only (not (cpp/.IsEditable (cpp/cast (:* cpp/wxTextCtrl) w))))))))
 
-(defn set! [id k v]
+(def ^:private int-max 2147483647)
+
+(defn set!
+  "Write property k of id. Writes only when the value differs and never
+   fires the widget's own events."
+  [id k v]
   (gui (fn []
          (when-not (= v (get id k))
-           (let [w (cpp/cljnwx.at (cpp/cast cpp/long id))]
+           (let [t (:type (info id))
+                 n (cpp/cast cpp/long id)
+                 w (cpp/cljnwx.at n)]
              (case k
                :enabled (cpp/.Enable w (cpp/cast cpp/bool (boolean v)))
                :title (cpp/.SetTitle (cpp/cast (:* cpp/wxFrame) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
-               :value (cpp/.ChangeValue (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :value (case t
+                        :Gauge (cpp/.SetValue (cpp/cast (:* cpp/wxGauge) w) (int-in! k v 0 (get id :range)))
+                        :Slider (cpp/.SetValue (cpp/cljnwx.slider_at n) (int-in! k v (get id :min) (get id :max)))
+                        (cpp/.ChangeValue (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v))))
+               ;; wx clamps the value into a new range.
+               :range (cpp/.SetRange (cpp/cast (:* cpp/wxGauge) w) (int-in! k v 1 int-max))
+               :min (cpp/cljnwx.slider_min n (int-in! k v (- int-max) int-max))
+               :max (cpp/cljnwx.slider_max n (int-in! k v (- int-max) int-max))
                :invalid (do (if v (cpp/.SetBackgroundColour w (cpp/wxColour. (cpp/wxString. "#ff8080")))
                                   (cpp/.SetBackgroundColour w (cpp/wxColour.)))
                             (cpp/.Refresh w)
                             (swap! widgets assoc-in [id :invalid] v))
-               :selection (do (when-not (<= -1 v (dec (count (get id :items))))
+               :selection (do (when-not (and (integer? v) (<= -1 v (dec (count (get id :items)))))
                                 (throw (ex-info "Selection out of range" {:selection v})))
-                              (cpp/.SetSelection (cpp/cast (:* cpp/wxChoice) w) (cpp/cast cpp/int v)))
-               :items (let [choice (cpp/cast (:* cpp/wxChoice) w)]
-                        (cpp/.Clear choice)
-                        (doseq [item v]
-                          (cpp/.Append choice (cpp/cljnwx.text (cpp/cast cpp/std.string item))))
-                        (swap! widgets assoc-in [id :items] (vec v)))
+                              (cpp/cljnwx.select_item n (cpp/cast cpp/int v)))
+               ;; Replacing the items clears the selection.
+               :items (do (cpp/cljnwx.clear_items n)
+                          (doseq [item v]
+                            (cpp/cljnwx.append_item n (cpp/cast cpp/std.string item)))
+                          (swap! widgets assoc-in [id :items] (vec v)))
                :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v))))))
          id)))
 
@@ -221,8 +267,7 @@
   (cpp/cljnwx.watch_destroy (cpp/cast cpp/long id))
   (swap! widgets assoc id {:type t :parent parent :layout (select-keys opts [:grow :align])})
   (try
-    (when (contains? opts :items) (cljn-wxwidgets.core/set! id :items (:items opts)))
-    (doseq [[k v] (dissoc opts :grow :align :key :on :items)]
+    (doseq [[k v] (ordered (dissoc opts :grow :align :key :on))]
       (cljn-wxwidgets.core/set! id k v))
     (doseq [[event f] (:on opts)] (on! id event f))
     id
@@ -245,6 +290,15 @@
 
 (defwidget Choice "Create a single-selection dropdown." [opts parent]
   (register! (cpp/cljnwx.choice (cpp/cast cpp/long (live! parent))) :Choice parent opts))
+
+(defwidget ListBox "Create a single-selection list. :select delivers the index, -1 when cleared." [opts parent]
+  (register! (cpp/cljnwx.listbox (cpp/cast cpp/long (live! parent))) :ListBox parent opts))
+
+(defwidget Gauge "Create a horizontal progress bar with :range and :value." [opts parent]
+  (register! (cpp/cljnwx.gauge (cpp/cast cpp/long (live! parent))) :Gauge parent opts))
+
+(defwidget Slider "Create a horizontal slider with :min, :max and :value. Dragging fires :change." [opts parent]
+  (register! (cpp/cljnwx.slider (cpp/cast cpp/long (live! parent))) :Slider parent opts))
 
 (defonce ^:private boxes (atom {}))
 

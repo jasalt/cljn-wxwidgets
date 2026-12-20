@@ -44,6 +44,26 @@ namespace wxtest {
     c->ProcessWindowEvent(e);
   }
 
+  // A user click on row index of a ListBox (-1: none), as wx reports it.
+  inline void pick(long id, int index) {
+    auto *l = static_cast<wxListBox *>(cljnwx::at(id));
+    l->SetSelection(index);
+    wxCommandEvent e(wxEVT_LISTBOX, l->GetId());
+    e.SetEventObject(l);
+    e.SetInt(index);
+    l->ProcessWindowEvent(e);
+  }
+
+  // A user drag of a Slider to v: wx emits wxEVT_SLIDER with the new value.
+  inline void slide(long id, int v) {
+    auto *s = cljnwx::slider_at(id);
+    s->SetValue(v);
+    wxCommandEvent e(wxEVT_SLIDER, s->GetId());
+    e.SetEventObject(s);
+    e.SetInt(s->GetValue());
+    s->ProcessWindowEvent(e);
+  }
+
   // Real keyboard input through the X server (wxUIActionSimulator):
   // focus the field, then type each character and let wx process it.
   inline void focus(long id) {

@@ -5,6 +5,7 @@
 #include <jank/runtime/context.hpp>
 #include <jank/runtime/core.hpp>
 #include <jank/runtime/obj/promise.hpp>
+#include <algorithm>
 #include <chrono>
 #include <unordered_map>
 
@@ -62,10 +63,41 @@ namespace cljnwx {
     return put(new wxButton(at(parent), wxID_ANY, label));
   }
   inline long choice(long parent) { return put(new wxChoice(at(parent), wxID_ANY)); }
+  inline long listbox(long parent) { return put(new wxListBox(at(parent), wxID_ANY)); }
+  inline long gauge(long parent) {
+    return put(new wxGauge(at(parent), wxID_ANY, 100, wxDefaultPosition, wxDefaultSize,
+                           wxGA_HORIZONTAL | wxGA_SMOOTH));
+  }
+  inline long slider(long parent) {
+    return put(new wxSlider(at(parent), wxID_ANY, 0, 0, 100));
+  }
   inline long panel(long parent) { return put(new wxPanel(at(parent))); }
   inline long label(long parent) { return put(new wxStaticText(at(parent), wxID_ANY, "")); }
   inline long field(long parent) {
     return put(new wxTextCtrl(at(parent), wxID_ANY));
+  }
+
+  // Choice and ListBox share wxItemContainer. Item writes emit no events.
+  inline wxItemContainer *items(long id) { return dynamic_cast<wxItemContainer *>(at(id)); }
+  inline void clear_items(long id) { items(id)->Clear(); }
+  inline void append_item(long id, std::string const &s) { items(id)->Append(text(s)); }
+  inline int selected_item(long id) { return items(id)->GetSelection(); }
+  inline void select_item(long id, int index) {
+    if (index >= 0) items(id)->SetSelection(index);
+    else if (auto *list = dynamic_cast<wxListBox *>(at(id))) list->SetSelection(wxNOT_FOUND);
+    else items(id)->SetSelection(wxNOT_FOUND);
+  }
+
+  // Slider range writes keep min <= max at every step, so min then max can
+  // move a range anywhere.
+  inline wxSlider *slider_at(long id) { return static_cast<wxSlider *>(at(id)); }
+  inline void slider_min(long id, int v) {
+    auto *s = slider_at(id);
+    s->SetRange(v, std::max(v, s->GetMax()));
+  }
+  inline void slider_max(long id, int v) {
+    auto *s = slider_at(id);
+    s->SetRange(std::min(v, s->GetMin()), v);
   }
 
   inline wxSizer *box(bool horizontal) {
@@ -105,9 +137,18 @@ namespace cljnwx {
   inline void bind_click(long id) {
     at(id)->Bind(wxEVT_BUTTON, [id](wxCommandEvent &) { dispatch(id, "click"); });
   }
+  // Choice and ListBox. A ListBox also reports deselection as -1.
   inline void bind_select(long id) {
-    at(id)->Bind(wxEVT_CHOICE, [id](wxCommandEvent &e) {
-      dispatch(id, "select", wxString::Format("%d", e.GetSelection()));
+    auto f = [id](wxCommandEvent &e) {
+      auto *items = dynamic_cast<wxItemContainerImmutable *>(at(id));
+      dispatch(id, "select", wxString::Format("%d", items ? items->GetSelection() : e.GetSelection()));
+    };
+    at(id)->Bind(wxEVT_CHOICE, f);
+    at(id)->Bind(wxEVT_LISTBOX, f);
+  }
+  inline void bind_change(long id) {
+    at(id)->Bind(wxEVT_SLIDER, [id](wxCommandEvent &e) {
+      dispatch(id, "change", wxString::Format("%d", e.GetInt()));
     });
   }
   inline void bind_edit(long id) {

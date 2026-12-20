@@ -7,10 +7,12 @@
   (doseq [event (keys (:on old)) :when (not (get (:on opts) event))]
     (wx/off! id event))
   (doseq [k (keys (dissoc old :key :on :grow :align)) :when (not (contains? opts k))]
-    (wx/set! id k (get wx/defaults k)))
-  (when (and (contains? opts :items) (not= (:items old) (:items opts)))
-    (wx/set! id :items (:items opts)))
-  (doseq [[k v] (dissoc opts :items :key :on :grow :align)
+    (wx/set! id k (wx/default id k)))
+  (doseq [k wx/ranges :when (and (contains? opts k) (not= (get old k) (get opts k)))]
+    (wx/set! id k (get opts k)))
+  ;; :value and :selection are controlled: always reassert them (set! skips
+  ;; equal values), so a user change the view ignores is undone.
+  (doseq [[k v] (apply dissoc opts :key :on :grow :align wx/ranges)
           :when (or (not= v (get old k)) (#{:value :selection} k))]
     (wx/set! id k v))
   (doseq [[event f] (:on opts) :when (not= f (get-in old [:on event]))]

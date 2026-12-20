@@ -1,0 +1,130 @@
+(ns cljn-wxwidgets.widgets
+  "Gauge, Slider and ListBox from both APIs: properties, native events,
+   no echo from application writes, and mounted reconciliation."
+  (:require [cljn-wxwidgets.core :as wx]
+            [cljn-wxwidgets.ui :as ui])
+  (:include "cljn_wxwidgets/events.hpp"))
+
+(def ^:private failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok
+    (println "widgets check failed:" label)
+    (swap! failures conj label))
+  ok)
+
+(defn- n [id] (cpp/cast cpp/long id))
+(defn- i [v] (cpp/cast cpp/int v))
+
+(defn- rejects? [f]
+  (try (f) false (catch cpp/jank.runtime.object_ref _ true)))
+
+(defn- handles []
+  (let [frame (wx/Frame {})
+        panel (wx/Panel {} frame)
+        gauge (wx/Gauge {:range 1000 :value 250} panel)
+        slider (wx/Slider {:min 0 :max 300 :value 150} panel)
+        list (wx/ListBox {:items ["a" "b" "c"] :selection 1} panel)
+        seen (atom [])]
+    (check "created with props"
+           (= [1000 250 0 300 150 ["a" "b" "c"] 1]
+              [(wx/get gauge :range) (wx/get gauge :value) (wx/get slider :min) (wx/get slider :max)
+               (wx/get slider :value) (wx/get list :items) (wx/get list :selection)]))
+    (wx/on! slider :change #(swap! seen conj [:change (:value %)]))
+    (wx/on! list :select #(swap! seen conj [:select (:value %)]))
+    ;; Application writes do not fire the widgets' own events.
+    (wx/set! slider :value 20)
+    (wx/set! list :selection 2)
+    (wx/set! list :selection -1)
+    (wx/set! gauge :value 1000)
+    (check "writes do not echo" (empty? @seen))
+    (check "writes applied" (= [20 -1 1000] [(wx/get slider :value) (wx/get list :selection) (wx/get gauge :value)]))
+    ;; User input through wx Bind.
+    (cpp/wxtest.slide (n slider) (i 42))
+    (cpp/wxtest.pick (n list) (i 0))
+    (cpp/wxtest.pick (n list) (i -1))
+    (check "native events" (= [[:change 42] [:select 0] [:select -1]] @seen))
+    ;; Ranges: a value outside is rejected; a range move keeps min <= max.
+    (check "gauge value above range" (rejects? #(wx/set! gauge :value 1001)))
+    (check "slider value below min" (rejects? #(wx/set! slider :value -1)))
+    (check "selection past items" (rejects? #(wx/set! list :selection 3)))
+    (wx/set! slider :min 400)
+    (wx/set! slider :max 500)
+    (check "slider range moved past old max" (= [400 500] [(wx/get slider :min) (wx/get slider :max)]))
+    (check "slider value clamped into range" (<= 400 (wx/get slider :value) 500))
+    (wx/set! list :items ["x" "y"])
+    (check "new items clear the selection" (= [["x" "y"] -1] [(wx/get list :items) (wx/get list :selection)]))
+    (check "unsupported property" (rejects? #(wx/set! gauge :min 1)))
+    (wx/destroy! frame)))
+
+(defn- mounted []
+  (let [state (atom {:items ["a" "b" "c"] :selected 1 :duration 150 :max 300 :progress 0})
+        changes (atom 0)
+        view (fn []
+               (let [s @state]
+                 [wx/Frame {}
+                  [wx/Gauge {:key :gauge :range 1000 :value (:progress s)}]
+                  [wx/Slider {:key :slider :min 0 :max (:max s) :value (:duration s)
+                              :on {:change #(do (swap! changes inc) (swap! state assoc :duration (:value %)))}}]
+                  (if (:hide-list s)
+                    [wx/StaticText {:key :list :label "hidden"}]
+                    [wx/ListBox {:key :list :items (:items s) :selection (:selected s)
+                                 :on {:select #(swap! state assoc :selected (:value %))}}])]))
+        app (ui/mount! nil view {:watch []})
+        refresh! #(#'ui/refresh! app)
+        [gauge slider list] (wx/children (ui/root app))]
+    (check "mounted initial" (= [150 1] [(wx/get slider :value) (wx/get list :selection)]))
+    ;; User picks a row: stored through :select, kept by the next render.
+    (cpp/wxtest.pick (n list) (i 2))
+    (refresh!)
+    (check "picked row kept" (= [2 2] [(:selected @state) (wx/get list :selection)]))
+    ;; Controlled: a pick the view ignores is undone on any re-render.
+    (swap! state assoc :ignore true)
+    (wx/off! list :select)
+    (cpp/wxtest.pick (n list) (i 0))
+    (refresh!)
+    (check "ignored pick reverted" (= 2 (wx/get list :selection)))
+    ;; Items shrink and the selected index moves in the same render:
+    ;; items are written before :selection, so index 0 is valid.
+    (swap! state assoc :items ["c"] :selected 0)
+    (refresh!)
+    (check "items before selection" (= [["c"] 0] [(wx/get list :items) (wx/get list :selection)]))
+    ;; Range and value change together, value outside the old range.
+    (swap! state assoc :max 900 :duration 800)
+    (refresh!)
+    (check "range before value" (= [900 800] [(wx/get slider :max) (wx/get slider :value)]))
+    (check "render did not fire :change" (= 0 @changes))
+    (cpp/wxtest.slide (n slider) (i 120))
+    (refresh!)
+    (check "slider drag stored" (= [1 120 120] [@changes (:duration @state) (wx/get slider :value)]))
+    (swap! state assoc :progress 640)
+    (refresh!)
+    (check "gauge follows state" (= 640 (wx/get gauge :value)))
+    ;; A prop the view stops passing returns to the type's default.
+    (let [g [(wx/get gauge :range)]]
+      (swap! state assoc :progress 0)
+      (refresh!)
+      (check "gauge range kept" (= g [1000])))
+    ;; wx deletes windows on idle; the mounted suite checks disposal.
+    (ui/unmount! app)))
+
+(defn- defaults []
+  (let [show-props (atom true)
+        app (ui/mount! nil (fn [] [wx/Frame {}
+                                   [wx/Slider (if @show-props {:min 10 :max 20 :value 15} {})]
+                                   [wx/Gauge (if @show-props {:range 10 :value 5} {})]])
+                       {:watch []})
+        [slider gauge] (wx/children (ui/root app))]
+    (reset! show-props false)
+    (#'ui/refresh! app)
+    (check "slider defaults" (= [0 100 0] [(wx/get slider :min) (wx/get slider :max) (wx/get slider :value)]))
+    (check "gauge defaults" (= [100 0] [(wx/get gauge :range) (wx/get gauge :value)]))
+    (ui/unmount! app)))
+
+(defn -main [& _]
+  (wx/run! (fn [] (wx/later! (fn [] (try (handles) (mounted) (defaults)
+                                         (catch cpp/jank.runtime.object_ref e
+                                           (check (str "threw " (ex-message e) " " (ex-data e)) false))
+                                         (finally (wx/quit!))))))
+           {:keep-alive? true})
+  (when (empty? @failures) (println "ok: widgets")))
