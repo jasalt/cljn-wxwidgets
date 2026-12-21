@@ -7,8 +7,8 @@ From the repository root, run `nix develop -c ./run <example>` for the handles v
 ## Counter
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/counter.png" alt="Counter with a read-only count and a Count button on Linux"></td>
-<td><img src="screenshots/mac/counter.png" width="323" alt="Counter with a read-only count and a Count button on macOS"></td>
+<td><img src="screenshots/linux/counter.png" width="383" alt="Counter with a read-only count and a Count button on Linux"></td>
+<td><img src="screenshots/mac/counter.png" width="383" alt="Counter with a read-only count and a Count button on macOS"></td>
 </tr></table>
 
 For an nREPL session, run `nix develop -c ./dev counter`. To change the increment without resetting the count, evaluate:
@@ -22,22 +22,22 @@ For an nREPL session, run `nix develop -c ./dev counter`. To change the incremen
 ## Temperature Converter
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/temperature.png" alt="Temperature Converter with Celsius and Fahrenheit fields on Linux"></td>
-<td><img src="screenshots/mac/temperature.png" width="411" alt="Temperature Converter with Celsius and Fahrenheit fields on macOS"></td>
+<td><img src="screenshots/linux/temperature.png" width="501" alt="Temperature Converter with Celsius and Fahrenheit fields on Linux"></td>
+<td><img src="screenshots/mac/temperature.png" width="501" alt="Temperature Converter with Celsius and Fahrenheit fields on macOS"></td>
 </tr></table>
 
 ## Flight Booker
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/flight.png" alt="Flight Booker with flight type, date fields, and a Book button on Linux"></td>
-<td><img src="screenshots/mac/flight.png" width="359" alt="Flight Booker with flight type, date fields, and a Book button on macOS"></td>
+<td><img src="screenshots/linux/flight.png" width="486" alt="Flight Booker with flight type, date fields, and a Book button on Linux"></td>
+<td><img src="screenshots/mac/flight.png" width="486" alt="Flight Booker with flight type, date fields, and a Book button on macOS"></td>
 </tr></table>
 
 ## Timer
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/timer.png" alt="Timer with an elapsed-time gauge, duration slider, and Reset button on Linux"></td>
-<td><img src="screenshots/mac/timer.png" width="356" alt="Timer with an elapsed-time gauge, duration slider, and Reset button on macOS"></td>
+<td><img src="screenshots/linux/timer.png" width="426" alt="Timer with an elapsed-time gauge, duration slider, and Reset button on Linux"></td>
+<td><img src="screenshots/mac/timer.png" width="426" alt="Timer with an elapsed-time gauge, duration slider, and Reset button on macOS"></td>
 </tr></table>
 
 Both Timer variants measure elapsed time with `support/clock.jank` (`std::chrono::steady_clock`, copied from `cljn-qt`), because a tick is only a wakeup. `open!` takes an optional clock, so `test/cljn_wxwidgets/scenarios.jank` checks elapsed time and progress at fixed fake timestamps.
@@ -45,15 +45,15 @@ Both Timer variants measure elapsed time with `support/clock.jank` (`std::chrono
 ## CRUD
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/crud.png" alt="CRUD with a filter, a list of people, and editing controls on Linux"></td>
-<td><img src="screenshots/mac/crud.png" width="512" alt="CRUD with a filter, a list of people, and editing controls on macOS"></td>
+<td><img src="screenshots/linux/crud.png" width="660" alt="CRUD with a filter, a list of people, and editing controls on Linux"></td>
+<td><img src="screenshots/mac/crud.png" width="660" alt="CRUD with a filter, a list of people, and editing controls on macOS"></td>
 </tr></table>
 
 ## Circle Drawer
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/circles.png" alt="Circle Drawer with its diameter adjustment dialog open on Linux"></td>
-<td><img src="screenshots/mac/circles.png" width="419" alt="Circle Drawer with its diameter adjustment dialog open on macOS"></td>
+<td><img src="screenshots/linux/circles.png" width="626" alt="Circle Drawer with its diameter adjustment dialog open on Linux"></td>
+<td><img src="screenshots/mac/circles.png" width="626" alt="Circle Drawer with its diameter adjustment dialog open on macOS"></td>
 </tr></table>
 
 Both versions paint `domain.circles/draw-commands` in a `Canvas` `:paint` handler and open the diameter dialog from a native popup menu. The dialog is modeless: the slider previews the diameter live, and closing the dialog commits it as one undo step. The mounted version mounts the dialog separately, with a view that returns `nil` when no preview is active. Painting is not a property, so it repaints from a watch on the history.
@@ -61,8 +61,8 @@ Both versions paint `domain.circles/draw-commands` in a `Canvas` `:paint` handle
 ## Cells
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
-<td><img src="screenshots/linux/cells.png" alt="Cells spreadsheet grid on Linux"></td>
-<td><img src="screenshots/mac/cells.png" width="512" alt="Cells spreadsheet grid on macOS"></td>
+<td><img src="screenshots/linux/cells.png" width="660" alt="Cells spreadsheet grid on Linux"></td>
+<td><img src="screenshots/mac/cells.png" width="660" alt="Cells spreadsheet grid on macOS"></td>
 </tr></table>
 
 Both versions show `domain.cells` display values in a plain `Grid`. Opening a cell's editor shows its formula (`wx/edit-text!` in `:edit-start`). Committing runs `domain.cells/edit`, and the Grid writes only the cells whose text changed: the scenario counts these display writes per edit (editor text and the restore after an edit are not counted). The mounted version derives `:cells` (up to 2600 entries) on every render, and the Grid compares them with what it last wrote. The pull variant (`domain/cells_pull.jank`, a virtual table) would need a `wxGridTableBase` subclass and is not ported.
