@@ -5,11 +5,14 @@
 (defn open! []
   (let [frame (wx/Frame {:title "Temperature Converter"})
         panel (wx/Panel {} frame)
-        c (wx/TextCtrl {} panel)
-        f (wx/TextCtrl {} panel)]
-    (wx/layout! panel (wx/HBox {:gap 6 :padding 10}
-                               c (wx/StaticText {:label "°C ="} panel)
-                               f (wx/StaticText {:label "°F"} panel)))
+        c (wx/TextCtrl {:grow 1 :align :center} panel)
+        f (wx/TextCtrl {:grow 1 :align :center} panel)]
+    (wx/layout! panel (wx/VBox {:padding 12}
+                               (wx/HBox {:gap 8}
+                                        c (wx/StaticText {:label "°C =" :align :center} panel)
+                                        f (wx/StaticText {:label "°F" :align :center} panel))))
+    (wx/layout! frame (wx/VBox {:fill true} panel))
+    (wx/fit! frame)
     (doseq [[source k target] [[c :celsius f] [f :fahrenheit c]]]
       (wx/on! source :edit (fn [{:keys [value]}]
                              (when-let [v (t/convert k value)] (wx/set! target :value v)))))

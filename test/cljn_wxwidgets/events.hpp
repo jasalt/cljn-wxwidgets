@@ -16,6 +16,18 @@ namespace wxtest {
     w->ProcessWindowEvent(e);
   }
 
+  inline bool fitted(long id) {
+    auto *w = cljnwx::at(id);
+    auto *s = w->GetSizer();
+    if (!s) return false;
+    auto size = w->GetSize();
+    auto min = w->GetMinSize();
+    auto client = w->GetClientSize();
+    auto content = s->GetMinSize();
+    return size == min && min.x > 0 && min.y > 0 &&
+           client.x >= content.x && client.y >= content.y;
+  }
+
   // Replace the whole text as a user edit: SetValue emits wxEVT_TEXT.
   inline void edit(long id, std::string const &text) {
     static_cast<wxTextCtrl *>(cljnwx::at(id))->SetValue(cljnwx::text(text));

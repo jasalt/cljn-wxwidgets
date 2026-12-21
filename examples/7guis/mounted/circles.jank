@@ -28,8 +28,8 @@
                 ;; The user closing it commits the preview; the view then drops it.
                 :on {:close (fn [e] (wx/veto! e) (swap! history circles/finish-adjust))}}
      [wx/VBox {:gap 8 :padding 12}
-      [wx/StaticText {:label (str "Adjust diameter of circle at (" (long x) ", " (long y) ").")}]
-      [wx/Slider {:min circles/min-diameter :max circles/max-diameter :value d :min-size [240 -1]
+      [wx/StaticText {:label (str "Circle at (" (long x) ", " (long y) ")")}]
+      [wx/Slider {:min circles/min-diameter :max circles/max-diameter :value d :min-size [200 -1]
                   :on {:change #(swap! history circles/preview-diameter (:value %))}}]]]))
 
 (defn view [history handlers]
@@ -49,11 +49,11 @@
   ([initial]
    (let [history (atom initial)
          handlers (canvas-handlers history)
-         app (ui/mount! nil #(view history handlers) {:watch [history]})
+         app (ui/mount! nil #(view history handlers) {:watch [history] :fit true})
          frame (ui/root app)
          canvas (last (sort (wx/children (first (wx/children frame)))))
          ;; The dialog is a separate top-level mount, present while previewing.
-         dialog (ui/mount! frame #(when (:preview @history) (dialog-view history)) {:watch [history] :show true})]
+         dialog (ui/mount! frame #(when (:preview @history) (dialog-view history)) {:watch [history] :fit true :show true})]
      (add-watch history ::repaint
                 (fn [_ _ old new]
                   (when (and (not= (circles/draw-commands old) (circles/draw-commands new)) (wx/alive? canvas))

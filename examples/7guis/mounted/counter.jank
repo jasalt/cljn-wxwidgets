@@ -7,11 +7,12 @@
 (defn view []
   [wx/Frame {:title "Counter"}
    [wx/Panel {}
-    [wx/HBox {:gap 8 :padding 12}
-     [wx/TextCtrl {:value (str @n) :read-only true}]
-     [wx/Button {:label "Count" :on {:click (fn [_] (swap! n inc))}}]]]])
+    [wx/VBox {:padding 12}
+     [wx/HBox {:gap 8}
+      [wx/TextCtrl {:value (str @n) :read-only true :grow 1 :align :center}]
+      [wx/Button {:label "Count" :align :center :on {:click (fn [_] (swap! n inc))}}]]]]])
 
 (defn open! []
-  (wx/show! (ui/root (ui/mount! nil #'view {:watch [n]}))))
+  (wx/show! (ui/root (ui/mount! nil #'view {:watch [n] :fit true}))))
 
 (defn -main [& _] (wx/run! open!))

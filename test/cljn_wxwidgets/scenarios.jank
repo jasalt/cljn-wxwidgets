@@ -47,6 +47,7 @@
 ;; Counter: one transition per click; a replaced handler keeps window and count.
 (defn- counter [style frame n-atom k]
   (let [{[field] :TextCtrl [button] :Button} (widgets frame)]
+    (check [style :counter :fitted] (cpp/wxtest.fitted (n frame)))
     (reset! n-atom 0)
     (settle
      (fn []
@@ -71,6 +72,7 @@
   (let [{[c f] :TextCtrl} (widgets frame)
         edits (atom 0)
         dispatch wx/dispatch!]
+    (check [style :temperature :fitted] (cpp/wxtest.fitted (n frame)))
     ;; Count every native edit delivery, whichever handler is bound.
     (alter-var-root #'wx/dispatch! (constantly (fn [id event value]
                                                  (when (= "edit" event) (swap! edits inc))
@@ -107,6 +109,7 @@
         state (fn [] {:start (wx/get start :value) :start-bad (wx/get start :invalid)
                       :end-on (wx/get end :enabled) :end-bad (wx/get end :invalid)
                       :book (wx/get book :enabled)})]
+    (check [style :flight :fitted] (cpp/wxtest.fitted (n frame)))
     (check [style :flight :initial] (= {:start "27.03.2014" :start-bad false :end-on false :end-bad false :book true} (state)))
     (select kind 1)
     (edit start "31.02.2014")
@@ -126,7 +129,7 @@
              (settle
               (fn []
                 (check [style :flight :booked]
-                       (= "You have booked a return flight from 28.03.2014 to 29.03.2014." (wx/get message :label)))
+                       (= "You have booked a return flight\nfrom 28.03.2014 to 29.03.2014." (wx/get message :label)))
                 (check [style :flight :after] (= {:start "28.03.2014" :start-bad false :end-on true :end-bad true :book false} (state)))
                 (select kind 0)
                 (settle
@@ -145,6 +148,7 @@
         t (cpp/wxtest.timer_of (n frame))
         tick-at (fn [s] (reset! clock (+ 100.0 s)) (cpp/wxtest.notify (n t)))
         shown (fn [] [(wx/get elapsed :label) (wx/get gauge :value)])]
+    (check [style :timer :fitted] (cpp/wxtest.fitted (n frame)))
     (check [style :timer :owned] (pos? t))
     (check [style :timer :initial] (= ["0.0s" 0] (shown)))
     (tick-at 3.0)
@@ -286,6 +290,7 @@
                 [slider] (when dialog (filter #(= :Slider (:type (wx/info %))) (wx/children dialog)))]
             (check [style :circles :dialog-open] (and dialog slider (= 30 (wx/get slider :value))))
             (check [style :circles :dialog-shown] (and dialog (cpp/.IsShown (cpp/cljnwx.at (n dialog)))))
+            (check [style :circles :dialog-fitted] (and dialog (cpp/wxtest.fitted (n dialog))))
             (check [style :circles :no-undo-while-previewing] (not (wx/get undo :enabled)))
             (doseq [d (range 32 51 2)] (cpp/wxtest.slide (n slider) (cpp/cast cpp/int d)))
             (settle

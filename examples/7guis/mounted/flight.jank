@@ -1,5 +1,6 @@
 (ns mounted.flight
-  (:require [cljn-wxwidgets.core :as wx]
+  (:require [clojure.string :as str]
+            [cljn-wxwidgets.core :as wx]
             [cljn-wxwidgets.ui :as ui]
             [domain.flight :as f]))
 
@@ -16,10 +17,12 @@
        [wx/TextCtrl {:value (:return s) :invalid (not return-valid?) :enabled return-enabled?
                      :on {:edit #(swap! state assoc :return (:value %))}}]
        [wx/Button {:label "Book" :enabled bookable? :on {:click (fn [_] (swap! state f/book))}}]
-       [wx/StaticText {:label (str (:booked s))}]]]]))
+       [wx/StaticText {:label (if-let [text (:booked s)]
+                                (str/replace-first text " flight " " flight\n")
+                                "Choose a flight type and travel dates.\nThen click Book.")}]]]]))
 
 (defn open! []
   (let [state (atom f/initial)]
-    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state]})))))
+    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state] :fit true})))))
 
 (defn -main [& _] (wx/run! open!))

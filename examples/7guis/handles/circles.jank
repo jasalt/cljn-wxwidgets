@@ -11,13 +11,13 @@
   [owner {:keys [x y d]} preview! finish!]
   (let [dialog (wx/Dialog {:title "Adjust diameter"} owner)
         slider (wx/Slider {:min circles/min-diameter :max circles/max-diameter :value d
-                           :min-size [240 -1]} dialog)]
+                           :min-size [200 -1]} dialog)]
     (wx/layout! dialog (wx/VBox {:gap 8 :padding 12}
-                                (wx/StaticText {:label (str "Adjust diameter of circle at ("
-                                                            (long x) ", " (long y) ").")} dialog)
+                                (wx/StaticText {:label (str "Circle at (" (long x) ", " (long y) ")")} dialog)
                                 slider))
     (wx/on! slider :change #(preview! (:value %)))
     (wx/on! dialog :destroy (fn [_] (finish!)))
+    (wx/fit! dialog)
     (wx/show! dialog)
     dialog))
 
@@ -62,6 +62,8 @@
      (wx/on! undo :click (fn [_] (change! circles/undo)))
      (wx/on! redo :click (fn [_] (change! circles/redo)))
      (refresh!)
+     (wx/layout! frame (wx/VBox {:fill true} panel))
+     (wx/fit! frame)
      (wx/show! frame))))
 
 (defn -main [& _] (wx/run! open!))

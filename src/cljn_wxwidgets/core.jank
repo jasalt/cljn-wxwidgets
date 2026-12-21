@@ -614,3 +614,15 @@
            (cpp/.SetSizer window (cpp/unbox (:* cpp/wxSizer) (build-box plan)))
            (cpp/.Layout window)
            owner))))
+
+(defn fit!
+  "Fit a window to its installed layout and use that size as its resize minimum."
+  [id]
+  (gui (fn []
+         (let [window (cpp/cljnwx.at (cpp/cast cpp/long (live! id)))
+               sizer (cpp/.GetSizer window)]
+           (when (cpp/= sizer cpp/nullptr)
+             (throw (ex-info "Cannot fit a window without a layout" {:id id})))
+           (cpp/.SetSizeHints sizer window)
+           (cpp/.Layout window)
+           id))))

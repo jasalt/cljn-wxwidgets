@@ -14,13 +14,14 @@
     [wx/Frame {:title "Timer"}
      [wx/Panel {}
       [wx/VBox {:gap 8 :padding 12}
-       [wx/HBox {:gap 8}
-        [wx/StaticText {:label "Elapsed:"}]
+       [wx/VBox {:gap 4}
+        [wx/HBox {:gap 8}
+         [wx/StaticText {:label "Elapsed:" :align :center}]
+         [wx/StaticText {:label (timer/label s) :align :center}]]
         [wx/Gauge {:range gauge-range :value (long (* gauge-range (timer/progress s)))}]]
-       [wx/StaticText {:label (timer/label s)}]
-       [wx/HBox {:gap 8}
+       [wx/VBox {:gap 4}
         [wx/StaticText {:label "Duration:"}]
-        [wx/Slider {:min 0 :max (timer/->slider timer/max-duration)
+        [wx/Slider {:min-size [220 -1] :min 0 :max (timer/->slider timer/max-duration)
                     :value (timer/->slider (:duration s))
                     :on {:change #(swap! state timer/set-duration (timer/<-slider (:value %)))}}]]
        [wx/Button {:label "Reset" :on {:click (fn [_] (swap! state timer/reset))}}]]]]))
@@ -30,7 +31,7 @@
   ([] (open! now-seconds))
   ([now]
    (let [state (atom timer/initial)
-         frame (ui/root (ui/mount! nil #(view state) {:watch [state]}))
+         frame (ui/root (ui/mount! nil #(view state) {:watch [state] :fit true}))
          last (atom (now))]
      (wx/timer! frame timer/tick-ms
                 (fn [_] (let [t (now) dt (- t @last)]

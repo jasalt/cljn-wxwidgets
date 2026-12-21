@@ -1,5 +1,6 @@
 (ns handles.flight
-  (:require [cljn-wxwidgets.core :as wx]
+  (:require [clojure.string :as str]
+            [cljn-wxwidgets.core :as wx]
             [domain.flight :as f]))
 
 (defn open! []
@@ -9,7 +10,7 @@
         start (wx/TextCtrl {:value (:start f/initial)} panel)
         end (wx/TextCtrl {:value (:return f/initial)} panel)
         book (wx/Button {:label "Book"} panel)
-        message (wx/StaticText {} panel)
+        message (wx/StaticText {:label "Choose a flight type and travel dates.\nThen click Book."} panel)
         snapshot (fn [] {:kind (nth f/kinds (wx/get kind :selection))
                          :start (wx/get start :value) :return (wx/get end :value)})
         refresh (fn [_]
@@ -23,8 +24,10 @@
     (wx/on! start :edit refresh)
     (wx/on! end :edit refresh)
     (wx/on! book :click (fn [_] (when-let [text (:booked (f/book (snapshot)))]
-                                  (wx/set! message :label text))))
+                                  (wx/set! message :label (str/replace-first text " flight " " flight\n")))))
     (refresh nil)
+    (wx/layout! frame (wx/VBox {:fill true} panel))
+    (wx/fit! frame)
     (wx/show! frame)))
 
 (defn -main [& _] (wx/run! open!))

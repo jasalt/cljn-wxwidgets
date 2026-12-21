@@ -80,7 +80,7 @@ The mounted API is a layer on the handles API: everything the renderer does is a
 (wx/show! (ui/root app))
 ```
 
-The first argument of `ui/mount!` is the parent; `nil` mounts a top-level window. Here `(reset! n 10)` at the REPL also updates the field. In the handles version the click handler is the only code that writes it. Re-rendering reuses native widgets whose type and position (or `:key`) are unchanged, and writes only properties whose values changed. A view may return `nil`: its widgets are destroyed and the mount stays, so a conditional dialog is its own mount (`(ui/mount! owner #(when open? [wx/Dialog ...]) {:watch [state] :show true})`). With `:show true` each window the mount creates is shown, including one created again later.
+The first argument of `ui/mount!` is the parent; `nil` mounts a top-level window. Here `(reset! n 10)` at the REPL also updates the field. In the handles version the click handler is the only code that writes it. Re-rendering reuses native widgets whose type and position (or `:key`) are unchanged, and writes only properties whose values changed. A view may return `nil`: its widgets are destroyed and the mount stays, so a conditional dialog is its own mount (`(ui/mount! owner #(when open? [wx/Dialog ...]) {:watch [state] :show true})`). With `:show true` each window the mount creates is shown, including one created again later. Use `:fit true` to size each new root to its layout and set its resize minimum before showing it. In the handles style, install a layout on the window itself and call `(wx/fit! window)` before `(wx/show! window)`.
 
 ## Events
 

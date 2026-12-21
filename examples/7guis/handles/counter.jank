@@ -8,9 +8,11 @@
 (defn open! []
   (let [win (wx/Frame {:title "Counter"})
         panel (wx/Panel {} win)
-        field (wx/TextCtrl {:value (str @n) :read-only true} panel)
-        button (wx/Button {:label "Count"} panel)]
-    (wx/layout! panel (wx/HBox {:gap 8 :padding 12} field button))
+        field (wx/TextCtrl {:value (str @n) :read-only true :grow 1 :align :center} panel)
+        button (wx/Button {:label "Count" :align :center} panel)]
+    (wx/layout! panel (wx/VBox {:padding 12} (wx/HBox {:gap 8} field button)))
+    (wx/layout! win (wx/VBox {:fill true} panel))
+    (wx/fit! win)
     (wx/on! button :click (fn [_] (wx/set! field :value (str (swap! n inc)))))
     (reset! controls {:win win :field field :button button})
     (wx/show! win)))
