@@ -141,14 +141,25 @@ After a successful build, shut down the VM before backing up `~/vms/win11` on th
 
 ## 4. Running from Lima
 
+From the repo root in Lima, pipe Bash commands to `scripts/win.sh`. It runs them in the **Windows checkout**,
+not the Lima working tree. Windows SSH defaults to `C:\Users\Docker`, so the wrapper explicitly sets
+`HOME=/home/Docker` before starting MSYS2 CLANG64.
+
 ```bash
-ssh -o BatchMode=yes -p 2222 Docker@host.lima.internal \
-  'C:\msys64\usr\bin\env MSYSTEM=CLANG64 CHERE_INVOKING=1 C:\msys64\usr\bin\bash -lc "cd ~/cljn-wxwidgets && ./run smoke"'
+scripts/win.sh <<'EOF'
+pwd
+echo "$MSYSTEM"
+wx-config --version
+EOF
 ```
 
-Wrapping this in a `scripts/win.sh` would let agents iterate on Windows the same way they do locally. SSH sessions run
-in session 0, which has no desktop. GUI tests that need focus and typing have to run in the desktop session, through RDP
-or the web console.
+Verified output: `/home/Docker/cljn-wxwidgets`, `CLANG64`, `3.2.11`. To check the LLVM build from another shell:
+
+```bash
+echo 'tail -20 ~/build-clang.log' | scripts/win.sh
+```
+
+SSH sessions have no interactive desktop. Run GUI tests that need focus or typing via RDP or the web console.
 
 ## 5. Repo changes
 
