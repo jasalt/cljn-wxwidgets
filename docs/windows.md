@@ -1,0 +1,101 @@
+# Windows
+
+Plan: build and test in a Windows 11 x86_64 VM that runs on the Fedora host, using the MSYS2 CLANG64 toolchain. Add a
+GitHub Actions Windows job for CI later.
+
+## Why this setup
+
+- **MSYS2 CLANG64:** ClojureNative already builds and tests on Windows this way. Its Windows CI workflow
+  (`.github/workflows/build-win-compiler+runtime.yml`) uses MSYS2 CLANG64 on windows-2022 and builds its own Clang with
+  `bin/build-clang-msys2`. Its other dependencies come from MSYS2 packages. MSYS2 also packages wxWidgets 3.2, which
+  comes with a `wx-config`.
+- **VM on the Fedora host, not inside Lima:** the Lima VM has 8 cores and 7 GB of RAM. That isn't enough for the LLVM
+  build, and running a VM inside another VM would make that build slower still. The Windows VM runs on the host, and
+  Lima reaches it over SSH at `host.lima.internal`.
+- **dockur/windows:** a single container installs Windows unattended. It provides a web console and RDP, and uses KVM
+  for speed. There's no ISO to download and no virt-manager setup.
+- **Options ruled out:**
+  - The M1 Mac runs Windows on ARM. ClojureNative's Windows CI only covers x86_64.
+  - Cross-compiling from Linux doesn't fit. jank compiles code while the program runs, so the compiler itself must run
+    on Windows.
+  - Under Wine, ClojureNative's runtime compiler would probably not work, and bugs would be hard to tell apart from real
+    Windows bugs.
+  - Nix doesn't run on Windows. MSYS2's `pacman` takes its place.
+
+## 1. VM (on the Fedora host)
+
+```bash
+mkdir -p ~/vms/win11
+podman run -d --name win11 \
+  --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN \
+  -e VERSION=11 -e CPU_CORES=8 -e RAM_SIZE=16G -e DISK_SIZE=128G \
+  -p 8006:8006 -p 3389:3389 -p 2222:22 \
+  -v ~/vms/win11:/storage:Z \
+  --stop-timeout 120 \
+  docker.io/dockurr/windows
+```
+
+- Watch the install at http://localhost:8006, or connect with RDP on `localhost:3389`.
+- `:Z` relabels `~/vms/win11` as `container_file_t`. Without it, SELinux denies the container write access to
+  `user_home_t`. Don't use `audit2allow`, and only use `:Z` on a folder dedicated to this VM.
+- Stop the VM with `podman stop win11` and start it again with `podman start win11`. The disk image is kept in
+  `~/vms/win11`.
+
+## 2. Windows setup (one time)
+
+In PowerShell, running as admin, enable SSH and install MSYS2:
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Start-Service sshd; Set-Service sshd -StartupType Automatic
+winget install MSYS2.MSYS2
+```
+
+In an MSYS2 CLANG64 shell, install the same packages as ClojureNative's Windows CI, plus wx:
+
+```bash
+pacman -Syu --noconfirm
+pacman -S --noconfirm base-devel git unzip curl zip \
+  mingw-w64-clang-x86_64-{ccache,git-lfs,cmake,libffi,doctest,libzip,gc,boost,go,libc++}
+pacman -Ss wxwidgets   # confirm the package name, e.g. mingw-w64-clang-x86_64-wxwidgets3.2-msw
+```
+
+Clone the repos inside the MSYS2 home folder (`C:\msys64\home\<user>`), not on a shared folder. Shared folders are slow
+and break symlinks and case-sensitive paths. Move changes with `git push` and `git pull`.
+
+## 3. Build ClojureNative
+
+Follow the steps in the CI workflow: run `bin/build-clang-msys2` from `compiler+runtime`, then do the CMake build. The
+first LLVM build takes hours. Keep the result, and back up `~/vms/win11` once it finishes.
+
+## 4. Running from Lima
+
+```bash
+ssh -o BatchMode=yes -p 2222 <user>@host.lima.internal \
+  'C:\msys64\usr\bin\env MSYSTEM=CLANG64 CHERE_INVOKING=1 C:\msys64\usr\bin\bash -lc "cd ~/cljn-wxwidgets && ./run smoke"'
+```
+
+Wrapping this in a `scripts/win.sh` would let agents iterate on Windows the same way they do locally. SSH sessions run
+in session 0, which has no desktop. GUI tests that need focus and typing have to run in the desktop session, through RDP
+or the web console.
+
+## 5. Repo changes
+
+- **Scripts:** this is where most of the changes are. Nothing yet sets `JANK` and `WX_CONFIG` without Nix.
+  `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
+  display like Xvfb, so tests run on the desktop, as on macOS.
+- **Library code:** `native.hpp` uses only portable wx and standard C++. The macOS work already removed the glibc-only
+  `ulong`, so I'd expect few code changes. Likely trouble spots:
+  - how wx-config's linker flags translate on Windows
+  - the `.exe` suffix on build outputs
+  - how the program starts: console versus GUI program, and DPI handling
+
+## 6. CI
+
+Once it works in the VM, add a GitHub Actions job based on ClojureNative's Windows workflow, caching the LLVM build.
+GitHub's Windows runners provide a desktop session, so GUI tests usually work there. That's untested.
+
+## First milestone
+
+Get `./run smoke` to build and pass in the VM. That shows whether ClojureNative's Windows build can compile and link wx.
+After that, the rest of the suite should mostly need script fixes, as it did for macOS.
