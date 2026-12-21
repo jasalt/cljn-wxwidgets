@@ -5,7 +5,9 @@
     # Project-specific ClojureNative worktree next to this checkout, on branch
     # llm-wxwidgets-support (origin/main plus fixes this library needs).
     # No ref: Nix builds whatever is committed in that worktree.
-    jank.url = "git+file:../clojurenative-wxwidgets?submodules=1";
+    # lfs=1: .github/img/banner.png is LFS-tracked; without it, fetches by rev
+    # get the pointer file and the narHash differs from a worktree fetch.
+    jank.url = "git+file:../clojurenative-wxwidgets?submodules=1&lfs=1";
     # wx must share ClojureNative's glibc, so take nixpkgs from ClojureNative.
     nixpkgs.follows = "jank/nixpkgs";
   };

@@ -25,6 +25,7 @@
       },
       "locked": {
         "lastModified": 1797776629,
+        "lfs": true,
         "narHash": "sha256-YWmhjWOdMfMwx59mFUsYh5hFvAIEzr4RxBDDyNeV0JM=",
         "ref": "refs/heads/llm-wxwidgets-support",
         "rev": "a98db7e29fd93ac128de68cc3b45d630b14e4cb2",
@@ -34,6 +35,7 @@
         "url": "file:../clojurenative-wxwidgets"
       },
       "original": {
+        "lfs": true,
         "submodules": true,
         "type": "git",
         "url": "file:../clojurenative-wxwidgets"
