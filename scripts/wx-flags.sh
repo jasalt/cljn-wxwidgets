@@ -1,4 +1,11 @@
 # Sourced from the repository root by dev and run.
+module_path=src:examples:examples/7guis:test
+if [[ ${MSYSTEM:-} == CLANG64 ]]; then
+  : "${JANK:=$HOME/clojurenative/compiler+runtime/build/jank.exe}"
+  : "${WX_CONFIG:=wx-config}"
+  # The native Windows loader uses the JVM's semicolon separator.
+  module_path=${module_path//:/;}
+fi
 : "${JANK:?run inside nix develop}"
 : "${WX_CONFIG:?run inside nix develop}"
 
@@ -15,7 +22,7 @@ fi
 # "--framework X".
 wx_output=$("$WX_CONFIG" --cxxflags --libs adv,core,base)
 read -r -a wx_words <<< "${wx_output//$'\n'/ }"
-flags=(-I src -I test --module-path src:examples:examples/7guis:test)
+flags=(-I src -I test --module-path "$module_path")
 for word in "${wx_words[@]}"; do
   case $word in
     -pthread) ;;

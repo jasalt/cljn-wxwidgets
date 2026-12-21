@@ -161,10 +161,23 @@ echo 'tail -20 ~/build-clang.log' | scripts/win.sh
 
 SSH sessions have no interactive desktop. Run GUI tests that need focus or typing via RDP or the web console.
 
-## 5. Repo changes
+## 5. Build the smoke test
 
-- **Scripts:** this is where most of the changes are. Nothing yet sets `JANK` and `WX_CONFIG` without Nix.
-  `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
+In CLANG64, `scripts/wx-flags.sh` defaults to `~/clojurenative/compiler+runtime/build/jank.exe` and `wx-config`
+from `PATH`. Override `JANK` or `WX_CONFIG` for other installations. Verified the generated flags in MSYS2,
+including the Windows module path `src;examples;examples/7guis;test`. Compilation and execution are still unverified.
+
+After building ClojureNative, run from Lima with the updated scripts in the Windows checkout:
+
+```bash
+echo './run smoke --build-only' | scripts/win.sh
+```
+
+Then run `./target/smoke.exe` from `~/cljn-wxwidgets` in the Windows desktop's CLANG64 shell.
+
+### Remaining checks
+
+- **Scripts:** `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
   display like Xvfb, so tests run on the desktop, as on macOS.
 - **Library code:** `native.hpp` uses only portable wx and standard C++. The macOS work already removed the glibc-only
   `ulong`, so I'd expect few code changes. Likely trouble spots:
