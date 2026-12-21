@@ -37,7 +37,7 @@
         [wx/TextCtrl {:value (:prefix s)
                       :on {:edit #(change! state (fn [s] (assoc s :prefix (:value %))))}}]]
        [wx/HBox {:gap 8 :grow 1}
-        [wx/ListBox {:grow 1
+        [wx/ListBox {:grow 1 :min-size [150 120]
                      :items (mapv (comp crud/display second) rows)
                      :selection (or (first (keep-indexed #(when (= selected (first %2)) %1) rows)) -1)
                      :on {:select #(swap! state (fn [s]
@@ -56,6 +56,6 @@
 
 (defn open! []
   (let [state (atom initial)]
-    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state]})))))
+    (wx/show! (ui/root (ui/mount! nil #(view state) {:watch [state] :fit true})))))
 
 (defn -main [& _] (wx/run! open!))

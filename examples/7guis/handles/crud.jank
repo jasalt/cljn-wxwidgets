@@ -10,7 +10,7 @@
   (let [frame (wx/Frame {:title "CRUD"})
         panel (wx/Panel {} frame)
         prefix (wx/TextCtrl {} panel)
-        list (wx/ListBox {:grow 1} panel)
+        list (wx/ListBox {:grow 1 :min-size [150 120]} panel)
         name (wx/TextCtrl {:grow 1} panel)
         surname (wx/TextCtrl {:grow 1} panel)
         create (wx/Button {:label "Create"} panel)
@@ -50,6 +50,8 @@
     (wx/on! update :click (fn [_] (swap! db crud/update-person @selected (person)) (refresh!)))
     (wx/on! delete :click (fn [_] (swap! db crud/delete @selected) (refresh!)))
     (refresh!)
+    (wx/layout! frame (wx/VBox {:fill true} panel))
+    (wx/fit! frame)
     (wx/show! frame)))
 
 (defn -main [& _] (wx/run! open!))
