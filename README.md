@@ -281,7 +281,7 @@ From the repository root in `nix develop`:
 ./run-tests     # full suite: under Xvfb on Linux, on the desktop on macOS
 ```
 
-On macOS, test windows flash on screen, and the focus and real-keyboard checks (`scenarios`, `typing`) need the app to become active. They fail when the suite is started from a background shell ([details](docs/research/macos-2026-12-21.md#why-focus-fails)). Tests set `CLJN_WX_ASSERTS=stderr`, which prints failed wx checks to stderr instead of a modal alert.
+On macOS, test windows flash on screen, and the focus and real-keyboard checks (`scenarios`, `typing`) need the app to become active. Both passed manual testing but failed in a background shell without an active window ([details](docs/research/macos-2026-12-21.md#why-focus-fails)). Tests set `CLJN_WX_ASSERTS=stderr`, which prints failed wx checks to stderr instead of a modal alert.
 
 See [tooling](docs/plan.md#tooling) for compiler changes and build troubleshooting. The [C++ bridge](src/cljn_wxwidgets/native.hpp) connects wxWidgets to [the handles API](src/cljn_wxwidgets/core.jank). The [mounted renderer](src/cljn_wxwidgets/ui.jank) uses those same calls.
 
