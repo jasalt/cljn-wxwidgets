@@ -130,10 +130,15 @@ files under `build/llvm-build/pkg/`. Those `Installing:` lines are **not** a sys
 ```bash
 ./bin/build-clang-msys2 -i
 clang++ --version
+llvm-config --version
 ```
 
-Build ClojureNative in the same directory. These manual steps are based on upstream Windows CI but haven't yet
-been verified in the VM. Start with four parallel jobs on a 16 GB VM; reduce to two if memory runs low.
+Packaging finished after 49 minutes in total. `pacman` reported downgrades when replacing the newer MSYS2
+packages. This is expected: both commands above reported `23.0.0git`, and `clang++` identified the
+`jank-lang/llvm-project` revision `106644f6c`.
+
+Build ClojureNative in the same directory. The configuration below found Clang `23.0.0git` under
+`C:/msys64/clang64`. Start with four parallel jobs on a 16 GB VM; reduce to two if memory runs low.
 
 ```bash
 ./bin/configure -GNinja -DCMAKE_BUILD_TYPE=Debug \
