@@ -4,7 +4,10 @@ Build native desktop windows with [ClojureNative](https://jank-lang.org) (former
 
 **[Browse all seven 7GUIs examples with screenshots](examples/7guis/README.md)** · [Quickstart](#quickstart-on-linux) · [Compare the two APIs](#two-ways-to-build-a-window) · [Widgets and events](#events)
 
-[![Counter with a read-only count and a Count button](examples/7guis/screenshots/counter.png)](examples/7guis/README.md#counter)
+<table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
+<td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/linux/counter.png" alt="Counter with a read-only count and a Count button on Linux"></a></td>
+<td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/mac/counter.png" width="323" alt="Counter with a read-only count and a Count button on macOS"></a></td>
+</tr></table>
 
 Counter shows two ways to build the same window. In the [handles version](examples/7guis/handles/counter.jank), the click handler writes the text field. In the [mounted version](examples/7guis/mounted/counter.jank), it updates an atom and the view describes what to display:
 
