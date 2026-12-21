@@ -1,61 +1,138 @@
 # cljn-wxwidgets
 
-wxWidgets library for [ClojureNative](https://jank-lang.org) (formerly jank). The handles and mounted APIs implement all seven 7GUIs tasks: Counter, Temperature Converter, Flight Booker, Timer, CRUD, Circle Drawer and Cells. See the [development plan](docs/plan.md), [7GUIs comparison protocol](docs/research/comparison.md) and [shared domain rules](examples/7guis/README.md).
+Build native desktop windows with [ClojureNative](https://jank-lang.org) (formerly jank) and [wxWidgets](https://www.wxwidgets.org/). Change a running app from a Clojure REPL or compile it to a native executable. The current target is Linux with GTK. No JVM or Qt is required.
 
-With the [sibling ClojureNative checkout](docs/plan.md#tooling) in place, check wx header loading and UTF-8 conversion on Linux:
+**[Browse all seven 7GUIs examples with screenshots](examples/7guis/README.md)** · [Quickstart](#quickstart-on-linux) · [Compare the two APIs](#two-ways-to-build-a-window) · [Widgets and events](#events)
+
+[![Counter with a read-only count and a Count button](examples/7guis/screenshots/counter.png)](examples/7guis/README.md#counter)
+
+Counter shows two ways to build the same window. In the [handles version](examples/7guis/handles/counter.jank), the click handler writes the text field. In the [mounted version](examples/7guis/mounted/counter.jank), it updates an atom and the view describes what to display:
+
+```clojure
+[wx/HBox {:gap 8}
+ [wx/TextCtrl {:value (str @n) :read-only true :grow 1 :align :center}]
+ [wx/Button {:label "Count" :align :center
+             :on {:click (fn [_] (swap! n inc))}}]]
+```
+
+- **Coming from Clojure?** `n` is an ordinary atom. The vector is data until you mount it. You choose which atoms trigger a render with `:watch [n]`.
+- **Coming from wxWidgets or C++?** `wx/Button` creates a `wxButton` when called as a function. `wx/on!` binds a handler, and `wx/HBox` describes a horizontal `wxBoxSizer`. You work with integer handles instead of pointers. Native parents still own their children.
+
+## Quickstart on Linux
+
+You'll need a graphical desktop, Git with Git LFS, and Nix with `nix-command` and `flakes` enabled. The development shell supplies the compiler and wxWidgets. The first build can take half an hour or more because it builds and tests ClojureNative.
+
+### 1. Get the two checkouts
+
+Start in a directory that can hold both repositories. The [flake](flake.nix) expects the compiler checkout **next to** `cljn-wxwidgets`, named `clojurenative-wxwidgets`. Use the support branch for the [C++ cast fix](docs/upstream-issues/2026-12-20-cpp-downcast/README.md) and initialize nested submodules.
 
 ```sh
+git lfs install
+git clone --recurse-submodules --branch llm-wxwidgets-support \
+  https://github.com/jasalt/clojurenative.git clojurenative-wxwidgets
+git clone https://github.com/jasalt/cljn-wxwidgets.git
+cd cljn-wxwidgets
 nix develop
-./dev           # Hello window with nREPL (.nrepl-port)
-./run           # Hello window as a standalone AOT binary
-./dev smoke     # JIT
-./run smoke     # AOT, builds target/smoke
-./run-tests     # AOT under Xvfb
-./dev counter   # or temperature, flight
-./run mounted-counter  # or mounted-temperature, mounted-flight
 ```
 
-In `./dev`, close the last window and evaluate `(cljn-wxwidgets.hello/open!)` over nREPL to open another. `(cljn-wxwidgets.core/quit!)` exits the process. In `./run`, closing the last window exits.
+If you already have this repository, skip its clone and run `nix develop` from its root. Run the remaining commands inside that shell.
 
-It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workflow, integer handles, plain-data values and the two programming styles, but uses wxWidgets concepts (sizers, event binding, deferred destruction) rather than recreating Qt's reflection. It has no Qt dependency and no shared backend abstraction.
-
-## Project affiliation
-
-cljn-wxwidgets is an independent community project. It is not affiliated with ClojureNative or Clojure.
-
-## Set an example window icon on Linux/Wayland
-
-On native Wayland, the desktop shell uses the window's app ID to find a matching `.desktop` file and reads its `Icon` entry. `wxFrame::SetIcon()` alone does not set the shell icon on Wayland. The examples share the `cljn-wxwidgets` app ID by default, so one desktop entry can give all of them the same icon.
-
-From the repository root, build Counter with `nix develop -c ./run counter --build-only`. Then install a 512 × 512 PNG of your own and a per-user desktop entry (replace `/path/to/your-icon.png`):
+### 2. Open Counter
 
 ```sh
-data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm644 /path/to/your-icon.png \
-  "$data_home/icons/hicolor/512x512/apps/cljn-wxwidgets.png"
-
-mkdir -p "$data_home/applications"
-printf '%s\n' \
-  '[Desktop Entry]' \
-  'Type=Application' \
-  'Name=cljn-wxwidgets' \
-  "Exec=\"$PWD/target/counter\"" \
-  'Icon=cljn-wxwidgets' \
-  'Terminal=false' \
-  > "$data_home/applications/cljn-wxwidgets.desktop"
+./run counter
 ```
 
-The `Exec` line tells the desktop launcher to open Counter; the app ID, not the executable name, is what associates the icon with the other examples. Close and reopen the examples after installing the icon. If the shell still shows a generic icon, check the app ID while launching Counter from the repository root:
+Click **Count** a few times. Close the window to exit. `./run` compiles ahead of time (AOT); you can launch the resulting `./target/counter` again without rebuilding. Try `./run mounted-counter` for the same window built from a view.
+
+### 3. Change the running app
 
 ```sh
-WAYLAND_DEBUG=1 GDK_BACKEND=wayland ./target/counter 2>&1 | grep set_app_id
+./dev counter
 ```
 
-The desktop filename must match the reported app ID exactly, with `.desktop` appended.
+This starts Counter with an nREPL server. Connect your editor to the port in `.nrepl-port`. Click **Count** twice, then evaluate this form without closing the window:
 
-To use the bundled [wxWidgets logo](assets/README.md) instead of a PNG, install `assets/WxWidgets.svg` as `$data_home/icons/hicolor/scalable/apps/cljn-wxwidgets-wx.svg` and set `Icon=cljn-wxwidgets-wx` in the same desktop entry.
+```clojure
+(let [{:keys [button field]} @handles.counter/controls]
+  (cljn-wxwidgets.core/set! button :label "+10")
+  (cljn-wxwidgets.core/on! button :click
+    (fn [_]
+      (cljn-wxwidgets.core/set! field :value (str (swap! handles.counter/n + 10))))))
+```
 
-## Three kinds of name
+The next click takes the count from 2 to 12. `wx/on!` replaces the handler rather than adding a second one. In development the REPL stays alive after the last window closes. Evaluate `(handles.counter/open!)` to reopen it or `(cljn-wxwidgets.core/quit!)` to exit.
+
+### Pick another example
+
+Both `./run` and `./dev` accept the example names below in lowercase. Prefix any name with `mounted-` to try its declarative version, for example `./dev mounted-temperature`.
+
+| Example | What to try | Source |
+|---|---|---|
+| [Counter](examples/7guis/README.md#counter) | Replace a click handler live | [Handles](examples/7guis/handles/counter.jank) · [Mounted](examples/7guis/mounted/counter.jank) |
+| [Temperature](examples/7guis/README.md#temperature-converter) | Edit either field and watch the other update | [Handles](examples/7guis/handles/temperature.jank) · [Mounted](examples/7guis/mounted/temperature.jank) |
+| [Flight](examples/7guis/README.md#flight-booker) | Select a return flight and enter an invalid date | [Handles](examples/7guis/handles/flight.jank) · [Mounted](examples/7guis/mounted/flight.jank) |
+| [Timer](examples/7guis/README.md#timer) | Drag the duration slider while the timer runs | [Handles](examples/7guis/handles/timer.jank) · [Mounted](examples/7guis/mounted/timer.jank) |
+| [CRUD](examples/7guis/README.md#crud) | Filter the list and rename a person | [Handles](examples/7guis/handles/crud.jank) · [Mounted](examples/7guis/mounted/crud.jank) |
+| [Circles](examples/7guis/README.md#circle-drawer) | Draw a circle, right-click to resize it, then undo | [Handles](examples/7guis/handles/circles.jank) · [Mounted](examples/7guis/mounted/circles.jank) |
+| [Cells](examples/7guis/README.md#cells) | Edit a formula and see dependent cells recalculate | [Handles](examples/7guis/handles/cells.jank) · [Mounted](examples/7guis/mounted/cells.jank) |
+
+## Two ways to build a window
+
+| | Handles (general API) | Mounted (declarative API) |
+|---|---|---|
+| Create | `(wx/Button opts parent)` | `[wx/Button opts]` in a view function |
+| Arrange | `(wx/layout! panel (wx/HBox opts child …))` | Nest children inside `[wx/HBox …]` |
+| Listen | `(wx/on! handle :click f)`, `wx/off!` | `:on {:click f}` |
+| Update | The handler writes every affected widget | The handler changes an atom; the view derives the widgets |
+| Dispose | `(wx/destroy! window)` | `(ui/unmount! app)` |
+
+The mounted API builds on the handles API. To try either version below, start `./dev`, connect to nREPL and evaluate the following in a scratch namespace. The wx event loop is already running.
+
+```clojure
+(require '[cljn-wxwidgets.core :as wx]
+         '[cljn-wxwidgets.ui :as ui])
+```
+
+### Handles: handlers write the widgets
+
+```clojure
+(defonce n (atom 0))
+(def win (wx/Frame {:title "Counter"}))
+(def panel (wx/Panel {} win))
+(def field (wx/TextCtrl {:value (str @n) :read-only true :grow 1 :align :center} panel))
+(def button (wx/Button {:label "Count" :align :center} panel))
+
+(wx/layout! panel (wx/VBox {:padding 12} (wx/HBox {:gap 8} field button)))
+(wx/layout! win (wx/VBox {:fill true} panel))
+(wx/on! button :click
+  (fn [_] (wx/set! field :value (str (swap! n inc)))))
+(wx/fit! win)
+(wx/show! win)
+```
+
+### Mounted: a view derives the widgets from state
+
+```clojure
+(defonce n (atom 0))
+(defn view []
+  [wx/Frame {:title "Counter"}
+   [wx/Panel {}
+    [wx/VBox {:padding 12}
+     [wx/HBox {:gap 8}
+      [wx/TextCtrl {:value (str @n) :read-only true :grow 1 :align :center}]
+      [wx/Button {:label "Count" :align :center
+                  :on {:click (fn [_] (swap! n inc))}}]]]]])
+
+(def app (ui/mount! nil #'view {:watch [n] :fit true}))
+(wx/show! (ui/root app))
+```
+
+Try `(reset! n 10)` at the REPL. The mounted field updates automatically. In the handles version only the click handler writes the field.
+
+## API reference
+
+### Constructors and operations
 
 Everything starts from `cljn-wxwidgets.core`, aliased as `wx`. The case of a name tells what it is:
 
@@ -69,54 +146,13 @@ Everything starts from `cljn-wxwidgets.core`, aliased as `wx`. The case of a nam
 
 Layouts are wxSizers, not windows. A sizer only arranges windows; it never owns them. Child widgets therefore always belong to the nearest enclosing window (`wx/Panel`, `wx/Frame`). Options that place a child in a layout (`:grow`, `:align`) are layout options, not widget properties.
 
-## Two ways to build a window
+### Mounting and sizing
 
-| | Handles (general API) | Mounted (declarative API) |
-|---|---|---|
-| Create | `(wx/Button opts parent)` | `[wx/Button opts]` in a view function |
-| Arrange | `(wx/layout! panel (wx/HBox opts child …))` | Nest children inside `[wx/HBox …]` |
-| Listen | `(wx/on! handle :click f)`, `wx/off!` | `:on {:click f}` |
-| Update | The handler writes every affected widget | The handler changes an atom; the view derives the widgets |
-| Dispose | `(wx/destroy! window)` | `(ui/unmount! app)` |
+The first argument of `ui/mount!` is the parent; `nil` mounts a top-level window. Re-rendering reuses native widgets whose type and position (or `:key`) are unchanged and writes only properties whose values changed.
 
-The mounted API is a layer on the handles API: everything the renderer does is available as ordinary calls. Both examples assume a running app (see [lifecycle](#lifecycle)) and these requires:
+A view may return `nil`: its widgets are destroyed and the mount stays. For example, a conditional dialog can have its own mount with `:show true` to show each newly created window. See [Circle Drawer](examples/7guis/mounted/circles.jank).
 
-```clojure
-(require '[cljn-wxwidgets.core :as wx]
-         '[cljn-wxwidgets.ui :as ui])
-```
-
-### Handles: handlers write the widgets
-
-```clojure
-(defonce n (atom 0))
-(def win (wx/Frame {:title "Counter"}))
-(def panel (wx/Panel {} win))
-(def field (wx/TextCtrl {:value (str @n) :read-only true} panel))
-(def button (wx/Button {:label "Count"} panel))
-
-(wx/layout! panel (wx/HBox {:gap 8 :padding 12} field button))
-(wx/on! button :click
-  (fn [_] (wx/set! field :value (str (swap! n inc)))))
-(wx/show! win)
-```
-
-### Mounted: a view derives the widgets from state
-
-```clojure
-(defonce n (atom 0))
-(defn view []
-  [wx/Frame {:title "Counter"}
-   [wx/Panel {}
-    [wx/HBox {:gap 8 :padding 12}
-     [wx/TextCtrl {:value (str @n) :read-only true}]
-     [wx/Button {:label "Count" :on {:click (fn [_] (swap! n inc))}}]]]])
-
-(def app (ui/mount! nil #'view {:watch [n]}))
-(wx/show! (ui/root app))
-```
-
-The first argument of `ui/mount!` is the parent; `nil` mounts a top-level window. Here `(reset! n 10)` at the REPL also updates the field. In the handles version the click handler is the only code that writes it. Re-rendering reuses native widgets whose type and position (or `:key`) are unchanged, and writes only properties whose values changed. A view may return `nil`: its widgets are destroyed and the mount stays, so a conditional dialog is its own mount (`(ui/mount! owner #(when open? [wx/Dialog ...]) {:watch [state] :show true})`). With `:show true` each window the mount creates is shown, including one created again later. Use `:fit true` to size each new root to its layout and set its resize minimum before showing it. In the handles style, install a layout on the window itself and call `(wx/fit! window)` before `(wx/show! window)`.
+Use `:fit true` to size each new root to its layout and set its resize minimum before showing it. In the handles style, install a layout on the window itself and call `(wx/fit! window)` before `(wx/show! window)`.
 
 ## Events
 
@@ -198,9 +234,57 @@ Handles are integers. A handle becomes dead when its window is destroyed: childr
 
 Timers belong to a window. `(wx/timer! owner ms f)` calls `f` with `{:type :tick :source timer-id}` every `ms` milliseconds on the wx thread (`{:once true}` for a single tick) and returns the timer id. `wx/stop-timer!` stops it, including from its own handler. A timer stops when its owner, or an ancestor of the owner, closes or is destroyed. It does not tick even while a closed frame waits for deletion. A tick is a wakeup, not a measured interval, so measure elapsed time with a clock.
 
+## Set an example window icon on Linux/Wayland
+
+On native Wayland, the desktop shell uses the window's app ID to find a matching `.desktop` file and reads its `Icon` entry. `wxFrame::SetIcon()` alone does not set the shell icon on Wayland. The examples share the `cljn-wxwidgets` app ID by default, so one desktop entry can give all of them the same icon.
+
+From the repository root, build Counter with `nix develop -c ./run counter --build-only`. Then install the bundled [wxWidgets logo](assets/README.md) and a per-user desktop entry on the machine running the desktop session:
+
+```sh
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 assets/WxWidgets.svg \
+  "$data_home/icons/hicolor/scalable/apps/cljn-wxwidgets-wx.svg"
+
+mkdir -p "$data_home/applications"
+printf '%s\n' \
+  '[Desktop Entry]' \
+  'Type=Application' \
+  'Name=cljn-wxwidgets' \
+  "Exec=\"$PWD/target/counter\"" \
+  'Icon=cljn-wxwidgets-wx' \
+  'Terminal=false' \
+  > "$data_home/applications/cljn-wxwidgets.desktop"
+```
+
+The `Exec` line tells the desktop launcher to open Counter; the app ID, not the executable name, is what associates the icon with the other examples. Close and reopen the examples after installing the icon. If the shell still shows a generic icon, check the app ID while launching Counter from the repository root:
+
+```sh
+WAYLAND_DEBUG=1 GDK_BACKEND=wayland ./target/counter 2>&1 | grep set_app_id
+```
+
+The desktop filename must match the reported app ID exactly, with `.desktop` appended. To use your own 512 × 512 PNG instead, install it as `$data_home/icons/hicolor/512x512/apps/cljn-wxwidgets.png` and set `Icon=cljn-wxwidgets` in the same desktop entry.
+
 ## Scope
 
 First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK. macOS follows once Linux works. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
+
+## Development and testing
+
+From the repository root in `nix develop`:
+
+```sh
+./dev smoke     # JIT: check wx header loading and UTF-8 conversion
+./run smoke     # AOT: build and run target/smoke
+./run-tests     # full suite under Xvfb, no desktop needed
+```
+
+See [tooling](docs/plan.md#tooling) for compiler changes and build troubleshooting. The [C++ bridge](src/cljn_wxwidgets/native.hpp) connects wxWidgets to [the handles API](src/cljn_wxwidgets/core.jank). The [mounted renderer](src/cljn_wxwidgets/ui.jank) uses those same calls.
+
+## Project affiliation
+
+cljn-wxwidgets is an independent community project. It is not affiliated with ClojureNative or Clojure.
+
+It is a sibling of [cljn-qt](https://github.com/jasalt/cljn-qt), not a port. The projects share 7GUIs domain logic but have separate toolkit implementations.
 
 ## Documents
 
