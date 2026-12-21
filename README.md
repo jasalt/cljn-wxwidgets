@@ -19,6 +19,10 @@ In `./dev`, close the last window and evaluate `(cljn-wxwidgets.hello/open!)` ov
 
 It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workflow, integer handles, plain-data values and the two programming styles, but uses wxWidgets concepts (sizers, event binding, deferred destruction) rather than recreating Qt's reflection. It has no Qt dependency and no shared backend abstraction.
 
+## Project affiliation
+
+cljn-wxwidgets is an independent community project. It is not affiliated with ClojureNative or Clojure.
+
 ## Three kinds of name
 
 Everything starts from `cljn-wxwidgets.core`, aliased as `wx`. The case of a name tells what it is:
