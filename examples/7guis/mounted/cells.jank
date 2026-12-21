@@ -13,13 +13,13 @@
 (defn view [sheet edit]
   [wx/Frame {:title "Cells"}
    [wx/Grid {:size [cells/columns cells/rows] :col-labels col-labels :row-labels row-labels
-             :min-size [640 420] :cells (shown-cells @sheet)
+             :min-size [420 260] :cells (shown-cells @sheet)
              :on {:edit-start (fn [{:keys [cell]}] (wx/edit-text! (cells/formula @sheet cell)))
                   :cell-edit (fn [{:keys [cell value]}] (swap! sheet #(:sheet (edit % cell value))))}}]])
 
 (defn open-with! [edit]
   (let [sheet (atom (cells/load-cells cells/empty-sheet cells/example))
-        app (ui/mount! nil #(view sheet edit) {:watch [sheet]})]
+        app (ui/mount! nil #(view sheet edit) {:watch [sheet] :fit true})]
     (wx/show! (ui/root app))))
 
 (defn open! [] (open-with! cells/edit))

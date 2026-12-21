@@ -19,7 +19,7 @@
         grid (wx/Grid {:size [cells/columns cells/rows]
                        :col-labels (mapv cells/col-name (range cells/columns))
                        :row-labels (mapv str (range cells/rows))
-                       :min-size [640 420]}
+                       :min-size [420 260]}
                       frame)]
     (wx/set! grid :cells (shown-cells @sheet))
     (wx/on! grid :edit-start (fn [{:keys [cell]}] (wx/edit-text! (cells/formula @sheet cell))))
@@ -28,6 +28,8 @@
               (swap! sheet #(:sheet (edit % cell value)))
               ;; Grid writes only the cells whose text differs.
               (wx/set! grid :cells (shown-cells @sheet))))
+    (wx/layout! frame (wx/VBox {:fill true} grid))
+    (wx/fit! frame)
     (wx/show! frame)))
 
 (defn open! [] (open-with! cells/edit))
