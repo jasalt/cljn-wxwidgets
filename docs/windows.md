@@ -29,12 +29,15 @@ mkdir -p ~/vms/win11
 podman run -d --name win11 \
   --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN \
   -e VERSION=11 -e CPU_CORES=8 -e RAM_SIZE=16G -e DISK_SIZE=128G \
+  -e USER_PORTS="22" \
   -p 8006:8006 -p 3389:3389 -p 2222:22 \
   -v ~/vms/win11:/storage:Z \
   --stop-timeout 120 \
   docker.io/dockurr/windows
 ```
 
+- With user-mode networking (`passt`), `-p 2222:22` forwards SSH to the container and `USER_PORTS=22` forwards it
+  to Windows. Without the second hop, SSH resets before authentication.
 - Watch the install at http://localhost:8006, or connect with RDP on `localhost:3389`.
 - `:Z` relabels `~/vms/win11` as `container_file_t`. Without it, SELinux denies the container write access to
   `user_home_t`. Don't use `audit2allow`, and only use `:Z` on a folder dedicated to this VM.
@@ -50,6 +53,40 @@ Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0  # takes 15 minute
 Start-Service sshd; Set-Service sshd -StartupType Automatic
 winget install MSYS2.MSYS2
 ```
+
+### Authorize Lima's SSH key
+
+In **Lima**, print the public key and its fingerprint. Copy only the complete `ssh-ed25519 ...` line.
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+ssh-keygen -lf ~/.ssh/id_ed25519.pub
+```
+
+In **Windows Administrator PowerShell** (not MSYS2), paste that line at the prompt. The default `Docker` account
+uses the shared administrators key file. Write ASCII directly to avoid Notepad adding `.txt` or changing the encoding.
+On an existing VM, use `Add-Content` instead of `Set-Content` to preserve other authorized keys.
+
+```powershell
+$keyfile = "$env:ProgramData\ssh\administrators_authorized_keys"
+$key = Read-Host 'Paste the Lima public key'
+Set-Content -Path $keyfile -Value $key -Encoding ascii
+icacls.exe $keyfile /inheritance:r
+icacls.exe $keyfile /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F"
+ssh-keygen -lf $keyfile
+ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
+```
+
+The first fingerprint should match Lima's key. The second identifies the Windows host. Back in **Lima**, verify
+that host fingerprint before accepting it on the first connection. The second command should print the Windows
+account without prompting for a password.
+
+```bash
+ssh -p 2222 Docker@host.lima.internal whoami
+ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -p 2222 Docker@host.lima.internal whoami
+```
+
+### Install dependencies and clone the repositories
 
 In an MSYS2 CLANG64 shell, install the same packages as ClojureNative's Windows CI, plus wx:
 
@@ -105,7 +142,7 @@ After a successful build, shut down the VM before backing up `~/vms/win11` on th
 ## 4. Running from Lima
 
 ```bash
-ssh -o BatchMode=yes -p 2222 <user>@host.lima.internal \
+ssh -o BatchMode=yes -p 2222 Docker@host.lima.internal \
   'C:\msys64\usr\bin\env MSYSTEM=CLANG64 CHERE_INVOKING=1 C:\msys64\usr\bin\bash -lc "cd ~/cljn-wxwidgets && ./run smoke"'
 ```
 
