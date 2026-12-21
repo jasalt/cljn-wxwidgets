@@ -213,6 +213,29 @@ Verified that `target/hello.exe` links both the MSW core and base DLLs. Windows 
 `wxWindow*` downcasts in widget property access, so the typed accessors in `native.hpp` handle them.
 To check the window, run `./target/hello.exe` in the desktop CLANG64 shell from `~/cljn-wxwidgets`.
 
+### 7GUIs manual testing
+
+All 14 examples compiled on Windows and import the wxMSW core DLL. To rebuild both variants from Lima:
+
+```bash
+scripts/win.sh <<'EOF'
+for app in {,mounted-}{counter,temperature,flight,timer,crud,circles,cells}; do
+  ./run "$app" --build-only
+done
+EOF
+```
+
+In the Windows desktop's **MSYS2 CLANG64** shell, launch each example in turn. Close each window to advance
+from the seven handle-based examples to the seven mounted examples. Compilation alone doesn't verify GUI behavior.
+
+```bash
+cd ~/cljn-wxwidgets
+for app in {,mounted-}{counter,temperature,flight,timer,crud,circles,cells}; do
+  echo "$app"
+  "./target/$app.exe"
+done
+```
+
 ### Remaining checks
 
 - **Scripts:** `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
