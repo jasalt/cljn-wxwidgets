@@ -46,7 +46,7 @@ podman run -d --name win11 \
 In PowerShell, running as admin, enable SSH and install MSYS2:
 
 ```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0  # takes 15 minutes
 Start-Service sshd; Set-Service sshd -StartupType Automatic
 winget install MSYS2.MSYS2
 ```
@@ -57,11 +57,19 @@ In an MSYS2 CLANG64 shell, install the same packages as ClojureNative's Windows 
 pacman -Syu --noconfirm
 pacman -S --noconfirm base-devel git unzip curl zip \
   mingw-w64-clang-x86_64-{ccache,git-lfs,cmake,libffi,doctest,libzip,gc,boost,go,libc++}
-pacman -Ss wxwidgets   # confirm the package name, e.g. mingw-w64-clang-x86_64-wxwidgets3.2-msw
+pacman -S --needed mingw-w64-clang-x86_64-wxwidgets3.2-msw
 ```
 
-Clone the repos inside the MSYS2 home folder (`C:\msys64\home\<user>`), not on a shared folder. Shared folders are slow
-and break symlinks and case-sensitive paths. Move changes with `git push` and `git pull`.
+In the same MSYS2 CLANG64 shell, clone both repos into the VM's MSYS2 home folder (`C:\msys64\home\<user>`):
+
+```bash
+cd ~
+git lfs install
+git clone --recurse-submodules https://github.com/clojurenative/clojurenative.git
+git clone https://github.com/jasalt/cljn-wxwidgets.git
+```
+
+Avoid shared folders: they're slow and break symlinks and case-sensitive paths. Move changes with `git push` and `git pull`.
 
 ## 3. Build ClojureNative
 
