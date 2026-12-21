@@ -384,13 +384,13 @@
            (case k
              :enabled (boolean (cpp/.IsThisEnabled w))
              :min-size (mapv parse-long (clojure.string/split (cpp/cljnwx.min_size_of n) #" "))
-             :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cast (:* cpp/wxTopLevelWindow) w)))
+             :title (cpp/cljnwx.utf8 (cpp/.GetTitle (cpp/cljnwx.top_level_at n)))
              :label (cpp/cljnwx.utf8 (cpp/.GetLabel w))
              :value (case t
-                      :Gauge (cpp/.GetValue (cpp/cast (:* cpp/wxGauge) w))
+                      :Gauge (cpp/.GetValue (cpp/cljnwx.gauge_at n))
                       :Slider (cpp/.GetValue (cpp/cljnwx.slider_at n))
-                      (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cast (:* cpp/wxTextCtrl) w))))
-             :range (cpp/.GetRange (cpp/cast (:* cpp/wxGauge) w))
+                      (cpp/cljnwx.utf8 (cpp/.GetValue (cpp/cljnwx.text_ctrl_at n))))
+             :range (cpp/.GetRange (cpp/cljnwx.gauge_at n))
              :min (cpp/.GetMin (cpp/cljnwx.slider_at n))
              :max (cpp/.GetMax (cpp/cljnwx.slider_at n))
              :invalid (boolean (get-in @widgets [id :invalid]))
@@ -399,7 +399,7 @@
              :size [(cpp/cljnwx.grid_cols n) (cpp/cljnwx.grid_rows n)]
              :cells (get-in @widgets [id :cells] {})
              (:col-labels :row-labels) (get-in @widgets [id k] [])
-             :read-only (not (cpp/.IsEditable (cpp/cast (:* cpp/wxTextCtrl) w))))))))
+             :read-only (not (cpp/.IsEditable (cpp/cljnwx.text_ctrl_at n))))))))
 
 (def ^:private int-max 2147483647)
 
@@ -417,14 +417,14 @@
                ;; -1 leaves a dimension to the widget's best size.
                :min-size (let [[mw mh] v]
                            (cpp/cljnwx.min_size n (int-in! k mw -1 int-max) (int-in! k mh -1 int-max)))
-               :title (cpp/.SetTitle (cpp/cast (:* cpp/wxTopLevelWindow) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
+               :title (cpp/.SetTitle (cpp/cljnwx.top_level_at n) (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :label (cpp/.SetLabel w (cpp/cljnwx.text (cpp/cast cpp/std.string v)))
                :value (case t
-                        :Gauge (cpp/.SetValue (cpp/cast (:* cpp/wxGauge) w) (int-in! k v 0 (get id :range)))
+                        :Gauge (cpp/.SetValue (cpp/cljnwx.gauge_at n) (int-in! k v 0 (get id :range)))
                         :Slider (cpp/.SetValue (cpp/cljnwx.slider_at n) (int-in! k v (get id :min) (get id :max)))
-                        (cpp/.ChangeValue (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cljnwx.text (cpp/cast cpp/std.string v))))
+                        (cpp/.ChangeValue (cpp/cljnwx.text_ctrl_at n) (cpp/cljnwx.text (cpp/cast cpp/std.string v))))
                ;; wx clamps the value into a new range.
-               :range (cpp/.SetRange (cpp/cast (:* cpp/wxGauge) w) (int-in! k v 1 int-max))
+               :range (cpp/.SetRange (cpp/cljnwx.gauge_at n) (int-in! k v 1 int-max))
                :min (cpp/cljnwx.slider_min n (int-in! k v (- int-max) int-max))
                :max (cpp/cljnwx.slider_max n (int-in! k v (- int-max) int-max))
                :invalid (do (if v (cpp/.SetBackgroundColour w (cpp/wxColour. (cpp/wxString. "#ff8080")))
@@ -439,7 +439,7 @@
                           (doseq [item v]
                             (cpp/cljnwx.append_item n (cpp/cast cpp/std.string item)))
                           (swap! widgets assoc-in [id :items] (vec v)))
-               :read-only (cpp/.SetEditable (cpp/cast (:* cpp/wxTextCtrl) w) (cpp/cast cpp/bool (not v)))
+               :read-only (cpp/.SetEditable (cpp/cljnwx.text_ctrl_at n) (cpp/cast cpp/bool (not v)))
                ;; [columns rows]; cells outside the new size are dropped.
                :size (let [[cols rows] v]
                        (cpp/cljnwx.grid_size n (int-in! k rows 0 int-max) (int-in! k cols 0 int-max))

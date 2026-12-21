@@ -192,6 +192,9 @@ namespace cljnwx {
 
   // Slider range writes keep min <= max at every step, so min then max can
   // move a range anywhere.
+  inline wxTopLevelWindow *top_level_at(long id) { return static_cast<wxTopLevelWindow *>(at(id)); }
+  inline wxTextCtrl *text_ctrl_at(long id) { return static_cast<wxTextCtrl *>(at(id)); }
+  inline wxGauge *gauge_at(long id) { return static_cast<wxGauge *>(at(id)); }
   inline wxSlider *slider_at(long id) { return static_cast<wxSlider *>(at(id)); }
   inline void slider_min(long id, int v) {
     auto *s = slider_at(id);

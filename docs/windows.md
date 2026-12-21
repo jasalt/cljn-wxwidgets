@@ -203,11 +203,21 @@ Verified from a clean build: `ok: smoke`. This UTF-8 round trip doesn't open a w
 That causes undefined `__declspec(dllimport)` symbols. The CLANG64 flags use the MSYS2 wxWidgets 3.2 DLL
 basenames in `bin` instead, so both jank's JIT and the linker can load them.
 
+To build the first GUI example without opening a window:
+
+```bash
+echo './run hello --build-only' | scripts/win.sh
+```
+
+Verified that `target/hello.exe` links both the MSW core and base DLLs. Windows jank rejected direct
+`wxWindow*` downcasts in widget property access, so the typed accessors in `native.hpp` handle them.
+To check the window, run `./target/hello.exe` in the desktop CLANG64 shell from `~/cljn-wxwidgets`.
+
 ### Remaining checks
 
 - **Scripts:** `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
   display like Xvfb, so tests run on the desktop, as on macOS.
-- **GUI:** Verify example builds, startup and DPI handling on the Windows desktop.
+- **GUI:** Verify startup and DPI handling on the Windows desktop.
 
 ## 6. CI
 
