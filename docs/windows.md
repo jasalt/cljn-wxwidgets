@@ -143,7 +143,16 @@ been verified in the VM. Start with four parallel jobs on a 16 GB VM; reduce to 
 ./build/jank.exe --help
 ```
 
-After a successful build, shut down the VM before backing up `~/vms/win11` on the Fedora host.
+### Optional Btrfs checkpoint
+
+On the Fedora host, copy the `/storage` bind mount to a **new** directory on the same Btrfs filesystem.
+Stop the VM first. The copy shares disk blocks until either copy changes; it won't protect against disk failure.
+
+```bash
+podman stop win11
+cp -a --reflink=always ~/vms/win11 ~/vms/win11-llvm-built
+podman start win11
+```
 
 ## 4. Running from Lima
 
