@@ -73,8 +73,34 @@ Avoid shared folders: they're slow and break symlinks and case-sensitive paths. 
 
 ## 3. Build ClojureNative
 
-Follow the steps in the CI workflow: run `bin/build-clang-msys2` from `compiler+runtime`, then do the CMake build. The
-first LLVM build takes hours. Keep the result, and back up `~/vms/win11` once it finishes.
+In the same MSYS2 CLANG64 shell, build ClojureNative's pinned LLVM/Clang packages. The first build takes hours.
+Keep the terminal open and the VM running.
+
+```bash
+cd ~/clojurenative/compiler+runtime
+set -o pipefail
+time ./bin/build-clang-msys2 2>&1 | tee ~/build-clang.log
+```
+
+Only after the build succeeds, install the packages from `build/llvm-install/` and verify the compiler:
+
+```bash
+./bin/build-clang-msys2 -i
+clang++ --version
+```
+
+Build ClojureNative in the same directory. These manual steps are based on upstream Windows CI but haven't yet
+been verified in the VM. Start with four parallel jobs on a 16 GB VM; reduce to two if memory runs low.
+
+```bash
+./bin/configure -GNinja -DCMAKE_BUILD_TYPE=Debug \
+  -Djank_local_clang=on -Djank_test=on -Djank_unity_build=on -Djank_force_phase_2=on \
+  -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+./bin/compile --parallel 4 2>&1 | tee ~/build-jank.log
+./build/jank.exe --help
+```
+
+After a successful build, shut down the VM before backing up `~/vms/win11` on the Fedora host.
 
 ## 4. Running from Lima
 
