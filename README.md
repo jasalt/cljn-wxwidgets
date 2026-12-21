@@ -1,12 +1,13 @@
 # cljn-wxwidgets
 
-Build native desktop windows with [ClojureNative](https://jank-lang.org) (formerly jank) and [wxWidgets](https://www.wxwidgets.org/). Change a running app from a Clojure REPL or compile it to a native executable. Runs on Linux (GTK) and macOS (Cocoa); see the [macOS results](docs/research/macos-2026-12-21.md) for what differs. No JVM or Qt is required.
+Build native desktop windows with [ClojureNative](https://jank-lang.org) (formerly jank) and [wxWidgets](https://www.wxwidgets.org/). Change a running app from a Clojure REPL or compile it to a native executable. The 7GUIs examples run on Linux (GTK), macOS (Cocoa), and Windows (MSW). See the [macOS results](docs/research/macos-2026-12-21.md) and [Windows setup](docs/windows.md). No JVM or Qt is required.
 
 **[Browse all seven 7GUIs examples with screenshots](examples/7guis/README.md)** · [Quickstart](#quickstart) · [Compare the two APIs](#two-ways-to-build-a-window) · [Widgets and events](#events)
 
-<table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
+<table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th><th>Windows (MSW)</th></tr><tr>
 <td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/linux/counter.png" width="383" alt="Counter with a read-only count and a Count button on Linux"></a></td>
 <td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/mac/counter.png" width="383" alt="Counter with a read-only count and a Count button on macOS"></a></td>
+<td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/windows/counter.png" width="383" alt="Counter with a read-only count and a Count button on Windows"></a></td>
 </tr></table>
 
 Counter shows two ways to build the same window. In the [handles version](examples/7guis/handles/counter.jank), the click handler writes the text field. In the [mounted version](examples/7guis/mounted/counter.jank), it updates an atom and the view describes what to display:
@@ -269,7 +270,7 @@ The desktop filename must match the reported app ID exactly, with `.desktop` app
 
 ## Scope
 
-First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK and macOS/Cocoa. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
+First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK, macOS/Cocoa, and Windows/MSW. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
 
 ## Development and testing
 
