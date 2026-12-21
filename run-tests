@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-export GDK_BACKEND=x11
+source scripts/headless.sh
 if (($# == 0)); then set -- smoke lifecycle shutdown native-events widgets timers paint dialog grid mounted scenarios phase4 typing reload examples; fi
 for suite in "$@"; do
   if [[ $suite == examples ]]; then scripts/smoke-examples.sh; continue; fi
@@ -13,7 +13,7 @@ for suite in "$@"; do
     ./run "$suite" --build-only
     cmd=("target/$suite")
   fi
-  output=$(timeout "${WX_TEST_TIMEOUT:-60}" xvfb-run -a "${cmd[@]}" 2>&1) || {
+  output=$(headless "${cmd[@]}" 2>&1) || {
     echo "$suite failed: $output" >&2
     exit 1
   }

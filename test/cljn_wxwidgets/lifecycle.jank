@@ -59,7 +59,12 @@
     (future
       (try
         (check (wx/gui #(boolean (cpp/cljnwx.main_thread))))
-        (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long frame))))))
+        ;; The frame goes when wx next idles. wxGTK idles before running this
+        ;; job; wxOSX may run queued jobs first, so wait for the idle.
+        (check (loop [i 0]
+                 (cond (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long frame))))) true
+                       (< i 100) (do (cpp/wxMilliSleep (cpp/cast (:unsigned long) 10)) (recur (inc i)))
+                       :else false)))
         (check (not (wx/gui #(boolean (cpp/cljnwx.alive (cpp/cast cpp/long child))))))
         (check (not (wx/alive? frame)))
         (check (try (wx/show! frame) false (catch cpp/jank.runtime.object_ref _ true)))
@@ -87,7 +92,7 @@
         (deliver first-done true)
         (deliver result [queued (outcome #(wx/gui (fn [] (deliver started true) @release :finished) 20))])))
     ;; Releases the running job only after its deadline has passed.
-    (future (when (wait started 5000 false) (cpp/wxMilliSleep (cpp/cast cpp/ulong 100))) (deliver release true))
+    (future (when (wait started 5000 false) (cpp/wxMilliSleep (cpp/cast (:unsigned long) 100))) (deliver release true))
     ;; The loop is not running yet, so the first job is still queued at its deadline.
     (check (wait first-done 5000 false))
     ;; The worker delivers off the main thread; check once it has, without

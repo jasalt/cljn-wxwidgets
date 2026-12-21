@@ -18,11 +18,23 @@ namespace cljnwx {
   using jank::runtime::object_ref;
   using jank::runtime::make_box;
 
+  // CLJN_WX_ASSERTS=stderr: report failed wx checks on stderr instead of
+  // wx's modal debug alert, which would block an unattended run (wxOSX shows
+  // it on the real desktop).
+  inline void assert_to_stderr(wxString const &file, int line, wxString const &func,
+                               wxString const &cond, wxString const &msg) {
+    std::fprintf(stderr, "wx assert: %s(%d) in %s(): %s%s%s\n", file.utf8_str().data(), line,
+                 func.utf8_str().data(), cond.utf8_str().data(), msg.empty() ? "" : ": ",
+                 msg.utf8_str().data());
+  }
+
   inline bool init(bool dev) {
     static int argc = 1;
     static char name[] = "cljn-wxwidgets";
     static char *argv[] = {name, nullptr};
     if (wxTheApp || !wxIsMainThread()) return false;
+    if (char const *a = std::getenv("CLJN_WX_ASSERTS"); a && std::string(a) == "stderr")
+      wxSetAssertHandler(assert_to_stderr);
     wxApp::SetInstance(new wxApp());
     if (!wxEntryStart(argc, argv) || !wxTheApp->CallOnInit()) return false;
     wxTheApp->SetExitOnFrameDelete(!dev);

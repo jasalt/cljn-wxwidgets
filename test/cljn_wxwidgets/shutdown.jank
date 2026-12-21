@@ -15,7 +15,7 @@
                    (deliver result (try (wx/gui (fn [] :ran) 400)
                                         (catch cpp/jank.runtime.object_ref e (ex-message e)))))
                  (wait queued 5000 false)
-                 (cpp/wxMilliSleep (cpp/cast cpp/ulong 150))
+                 (cpp/wxMilliSleep (cpp/cast (:unsigned long) 150))
                  ;; Setup fails before the loop runs the queued job.
                  (throw (ex-info "setup failed" {})))
                {:keep-alive? true})
