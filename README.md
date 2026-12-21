@@ -1,8 +1,8 @@
 # cljn-wxwidgets
 
-Build native desktop windows with [ClojureNative](https://jank-lang.org) (formerly jank) and [wxWidgets](https://www.wxwidgets.org/). Change a running app from a Clojure REPL or compile it to a native executable. The current target is Linux with GTK. No JVM or Qt is required.
+Build native desktop windows with [ClojureNative](https://jank-lang.org) (formerly jank) and [wxWidgets](https://www.wxwidgets.org/). Change a running app from a Clojure REPL or compile it to a native executable. Runs on Linux (GTK) and macOS (Cocoa); see the [macOS results](docs/research/macos-2026-12-21.md) for what differs. No JVM or Qt is required.
 
-**[Browse all seven 7GUIs examples with screenshots](examples/7guis/README.md)** · [Quickstart](#quickstart-on-linux) · [Compare the two APIs](#two-ways-to-build-a-window) · [Widgets and events](#events)
+**[Browse all seven 7GUIs examples with screenshots](examples/7guis/README.md)** · [Quickstart](#quickstart) · [Compare the two APIs](#two-ways-to-build-a-window) · [Widgets and events](#events)
 
 <table><tr><th>Linux (GTK)</th><th>macOS (Cocoa)</th></tr><tr>
 <td><a href="examples/7guis/README.md#counter"><img src="examples/7guis/screenshots/linux/counter.png" alt="Counter with a read-only count and a Count button on Linux"></a></td>
@@ -21,17 +21,17 @@ Counter shows two ways to build the same window. In the [handles version](exampl
 - **Coming from Clojure?** `n` is an ordinary atom. The vector is data until you mount it. You choose which atoms trigger a render with `:watch [n]`.
 - **Coming from wxWidgets or C++?** `wx/Button` creates a `wxButton` when called as a function. `wx/on!` binds a handler, and `wx/HBox` describes a horizontal `wxBoxSizer`. You work with integer handles instead of pointers. Native parents still own their children.
 
-## Quickstart on Linux
+## Quickstart
 
-You'll need a graphical desktop, Git with Git LFS, and Nix with `nix-command` and `flakes` enabled. The development shell supplies the compiler and wxWidgets. The first build can take half an hour or more because it builds and tests ClojureNative.
+On Linux or macOS, you'll need a graphical desktop, Git with Git LFS, and Nix with `nix-command` and `flakes` enabled. The development shell supplies the compiler and wxWidgets. The first build can take half an hour or more because it builds and tests ClojureNative.
 
 ### 1. Get the two checkouts
 
-Start in a directory that can hold both repositories. The [flake](flake.nix) expects the compiler checkout **next to** `cljn-wxwidgets`, named `clojurenative-wxwidgets`. Use the support branch for the [C++ cast fix](docs/upstream-issues/2026-12-20-cpp-downcast/README.md) and initialize nested submodules.
+Start in a directory that can hold both repositories. The [flake](flake.nix) expects the compiler checkout **next to** `cljn-wxwidgets`, named `clojurenative-wxwidgets`. Use the support branch, which carries the [C++ cast fix](docs/upstream-issues/2026-12-20-cpp-downcast/README.md) and the macOS fixes, and initialize nested submodules.
 
 ```sh
 git lfs install
-git clone --recurse-submodules --branch llm-wxwidgets-support \
+git clone --recurse-submodules --branch llm-wxwidgets-macos \
   https://github.com/jasalt/clojurenative.git clojurenative-wxwidgets
 git clone https://github.com/jasalt/cljn-wxwidgets.git
 cd cljn-wxwidgets
@@ -269,7 +269,7 @@ The desktop filename must match the reported app ID exactly, with `.desktop` app
 
 ## Scope
 
-First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK. macOS follows once Linux works. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
+First target: the widgets, layouts, timers, dialogs, painting and grid needed for 7GUIs, on Linux/GTK and macOS/Cocoa. Deferred: generated bindings for all of wxWidgets, custom C++ subclasses, AUI docking, XRC, OpenGL, web views and printing.
 
 ## Development and testing
 
@@ -278,8 +278,10 @@ From the repository root in `nix develop`:
 ```sh
 ./dev smoke     # JIT: check wx header loading and UTF-8 conversion
 ./run smoke     # AOT: build and run target/smoke
-./run-tests     # full suite under Xvfb, no desktop needed
+./run-tests     # full suite: under Xvfb on Linux, on the desktop on macOS
 ```
+
+On macOS, test windows flash on screen, and the focus and real-keyboard checks (`scenarios`, `typing`) need the app to become active. They fail when the suite is started from a background shell ([details](docs/research/macos-2026-12-21.md#why-focus-fails)). Tests set `CLJN_WX_ASSERTS=stderr`, which prints failed wx checks to stderr instead of a modal alert.
 
 See [tooling](docs/plan.md#tooling) for compiler changes and build troubleshooting. The [C++ bridge](src/cljn_wxwidgets/native.hpp) connects wxWidgets to [the handles API](src/cljn_wxwidgets/core.jank). The [mounted renderer](src/cljn_wxwidgets/ui.jank) uses those same calls.
 
@@ -294,5 +296,6 @@ It is a sibling of [cljn-qt](https://github.com/jasalt/cljn-qt), not a port. The
 - [Development plan](docs/plan.md): architecture decisions and phases
 - [7GUIs comparison](docs/research/comparison.md): criteria and scenarios for comparing with `cljn-qt`
 - [Comparison results, 2026-12-20](docs/research/comparison-results-2026-12-20.md): matched cases, evidence and timings against `cljn-qt`
+- [macOS results, 2026-12-21](docs/research/macos-2026-12-21.md): suite status on wxOSX and differences from wxGTK
 - [Native-boundary spike](docs/research/spikes/2026-12-20-native-boundary/README.md): what plain `cpp/` interop can and cannot do with wx
 - [7GUIs examples](examples/7guis/README.md): domain rules shared (by manual copy) with `cljn-qt`
