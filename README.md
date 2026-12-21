@@ -53,7 +53,7 @@ WAYLAND_DEBUG=1 GDK_BACKEND=wayland ./target/counter 2>&1 | grep set_app_id
 
 The desktop filename must match the reported app ID exactly, with `.desktop` appended.
 
-To make a composite icon locally, put your PNG at `tmp/cljn-logo-transparent.png` and run `./scripts/compose-logo.sh` with ImageMagick 7 installed (or run `nix shell nixpkgs#imagemagick -c ./scripts/compose-logo.sh`). The script fits both logos within 80% of a transparent 512 × 512 canvas, anchoring the local PNG at the top left and layering the [wxWidgets logo](assets/README.md) at the bottom right. Use the generated `tmp/cljn-wxwidgets.png` as the icon in the install command above. The [ClojureNative logo source](https://jank-lang.org/img/logo-transparent.png) is linked for reference; neither that PNG nor the composite is bundled.
+To use the bundled [wxWidgets logo](assets/README.md) instead of a PNG, install `assets/WxWidgets.svg` as `$data_home/icons/hicolor/scalable/apps/cljn-wxwidgets-wx.svg` and set `Icon=cljn-wxwidgets-wx` in the same desktop entry.
 
 ## Three kinds of name
 
