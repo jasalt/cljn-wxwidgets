@@ -119,7 +119,11 @@ set -o pipefail
 time ./bin/build-clang-msys2 2>&1 | tee ~/build-clang.log
 ```
 
-Only after the build succeeds, install the packages from `build/llvm-install/` and verify the compiler:
+You don't need to install `clang++` separately. On ClojureNative `5756c34b4`, `makepkg-mingw` installed MSYS2
+Clang 23.1.8 to compile the pinned LLVM revision `106644f6c`. Seeing `clang++` on `PATH` at this point only
+confirms the bootstrap compiler is available.
+
+Wait for `Clang/LLVM successfully compiled on MSYS2` before installing the packages from `build/llvm-install/`:
 
 ```bash
 ./bin/build-clang-msys2 -i
