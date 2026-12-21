@@ -145,8 +145,11 @@ Build ClojureNative in the same directory. The configuration below found Clang `
   -Djank_local_clang=on -Djank_test=on -Djank_unity_build=on -Djank_force_phase_2=on \
   -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 ./bin/compile --parallel 4 2>&1 | tee ~/build-jank.log
-./build/jank.exe --help
+test -x ./build/jank.exe
 ```
+
+Verified all 253 build steps on Windows with four jobs. This revision prints help but exits 1 for `--help`;
+use the smoke test below to verify the compiler.
 
 ### Optional Btrfs checkpoint
 
@@ -185,32 +188,28 @@ SSH sessions have no interactive desktop. Run GUI tests that need focus or typin
 
 In CLANG64, `scripts/wx-flags.sh` defaults to `~/clojurenative/compiler+runtime/build/jank.exe` and `wx-config`
 from `PATH`. Override `JANK` or `WX_CONFIG` for other installations. Verified the generated flags in MSYS2,
-including the Windows module path `src;examples;examples/7guis;test`. Compilation and execution are still unverified.
+including the Windows module path `src;examples;examples/7guis;test`.
 
 After building ClojureNative, run from Lima with the updated scripts in the Windows checkout:
 
 ```bash
-echo './run smoke --build-only' | scripts/win.sh
+echo './run smoke' | scripts/win.sh
 ```
 
-Then run `./target/smoke.exe` from `~/cljn-wxwidgets` in the Windows desktop's CLANG64 shell.
+Verified from a clean build: `ok: smoke`. This UTF-8 round trip doesn't open a window. The PE/COFF warning about
+`-rpath` is harmless. Keep `/clang64/bin` on `PATH` when running the executable so Windows can find the DLLs.
+
+`wx-config` specifies `WXUSINGDLL`, but jank resolves the usual wx library names to static `.a` files.
+That causes undefined `__declspec(dllimport)` symbols. The CLANG64 flags use the MSYS2 wxWidgets 3.2 DLL
+basenames in `bin` instead, so both jank's JIT and the linker can load them.
 
 ### Remaining checks
 
 - **Scripts:** `scripts/headless.sh` needs a Windows case, because MSYS2 reports `uname -s` as `MINGW64*`. Windows has no virtual
   display like Xvfb, so tests run on the desktop, as on macOS.
-- **Library code:** `native.hpp` uses only portable wx and standard C++. The macOS work already removed the glibc-only
-  `ulong`, so I'd expect few code changes. Likely trouble spots:
-  - how wx-config's linker flags translate on Windows
-  - the `.exe` suffix on build outputs
-  - how the program starts: console versus GUI program, and DPI handling
+- **GUI:** Verify example builds, startup and DPI handling on the Windows desktop.
 
 ## 6. CI
 
 Once it works in the VM, add a GitHub Actions job based on ClojureNative's Windows workflow, caching the LLVM build.
 GitHub's Windows runners provide a desktop session, so GUI tests usually work there. That's untested.
-
-## First milestone
-
-Get `./run smoke` to build and pass in the VM. That shows whether ClojureNative's Windows build can compile and link wx.
-After that, the rest of the suite should mostly need script fixes, as it did for macOS.

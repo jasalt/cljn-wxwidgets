@@ -23,7 +23,17 @@ fi
 wx_output=$("$WX_CONFIG" --cxxflags --libs adv,core,base)
 read -r -a wx_words <<< "${wx_output//$'\n'/ }"
 flags=(-I src -I test --module-path "$module_path")
+if [[ ${MSYSTEM:-} == CLANG64 ]]; then
+  # jank resolves wx-config's -l names to static archives despite WXUSINGDLL.
+  # Both the JIT and the linker can use the MSYS2 DLLs by basename instead.
+  wx_prefix=$("$WX_CONFIG" --prefix)
+  flags+=(-L "$wx_prefix/bin")
+fi
 for word in "${wx_words[@]}"; do
+  case ${MSYSTEM:-}:$word in
+    CLANG64:-lwx_mswu_core-3.2) word=-lwxmsw32u_core_gcc_custom ;;
+    CLANG64:-lwx_baseu-3.2) word=-lwxbase32u_gcc_custom ;;
+  esac
   case $word in
     -pthread) ;;
     -framework) flags+=(--framework) ;;
