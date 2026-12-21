@@ -110,8 +110,8 @@ Avoid shared folders: they're slow and break symlinks and case-sensitive paths. 
 
 ## 3. Build ClojureNative
 
-In the same MSYS2 CLANG64 shell, build ClojureNative's pinned LLVM/Clang packages. The first build takes hours.
-Keep the terminal open and the VM running.
+In the same MSYS2 CLANG64 shell, build ClojureNative's pinned LLVM/Clang packages. Keep the terminal open
+and the VM running through both compilation and packaging.
 
 ```bash
 cd ~/clojurenative/compiler+runtime
@@ -123,7 +123,9 @@ You don't need to install `clang++` separately. On ClojureNative `5756c34b4`, `m
 Clang 23.1.8 to compile the pinned LLVM revision `106644f6c`. Seeing `clang++` on `PATH` at this point only
 confirms the bootstrap compiler is available.
 
-Wait for `Clang/LLVM successfully compiled on MSYS2` before installing the packages from `build/llvm-install/`:
+On the 8-core VM, Ninja finished all 7,204 steps about 43 minutes after the script started. `makepkg` then staged
+files under `build/llvm-build/pkg/`. Those `Installing:` lines are **not** a system install. Wait for
+`Clang/LLVM successfully compiled on MSYS2` before installing the packages from `build/llvm-install/`:
 
 ```bash
 ./bin/build-clang-msys2 -i
