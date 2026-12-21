@@ -23,6 +23,36 @@ It is a sibling of [`cljn-qt`](../cljn-qt), not a port. It keeps the REPL workfl
 
 cljn-wxwidgets is an independent community project. It is not affiliated with ClojureNative or Clojure.
 
+## Set an example window icon on Linux/Wayland
+
+On native Wayland, the desktop shell uses the window's app ID to find a matching `.desktop` file and reads its `Icon` entry. `wxFrame::SetIcon()` alone does not set the shell icon on Wayland. The examples share the `cljn-wxwidgets` app ID by default, so one desktop entry can give all of them the same icon.
+
+From the repository root, build Counter with `nix develop -c ./run counter --build-only`. Then install a 512 × 512 PNG of your own and a per-user desktop entry (replace `/path/to/your-icon.png`):
+
+```sh
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 /path/to/your-icon.png \
+  "$data_home/icons/hicolor/512x512/apps/cljn-wxwidgets.png"
+
+mkdir -p "$data_home/applications"
+printf '%s\n' \
+  '[Desktop Entry]' \
+  'Type=Application' \
+  'Name=cljn-wxwidgets' \
+  "Exec=\"$PWD/target/counter\"" \
+  'Icon=cljn-wxwidgets' \
+  'Terminal=false' \
+  > "$data_home/applications/cljn-wxwidgets.desktop"
+```
+
+The `Exec` line tells the desktop launcher to open Counter; the app ID, not the executable name, is what associates the icon with the other examples. Close and reopen the examples after installing the icon. If the shell still shows a generic icon, check the app ID while launching Counter from the repository root:
+
+```sh
+WAYLAND_DEBUG=1 GDK_BACKEND=wayland ./target/counter 2>&1 | grep set_app_id
+```
+
+The desktop filename must match the reported app ID exactly, with `.desktop` appended.
+
 ## Three kinds of name
 
 Everything starts from `cljn-wxwidgets.core`, aliased as `wx`. The case of a name tells what it is:
