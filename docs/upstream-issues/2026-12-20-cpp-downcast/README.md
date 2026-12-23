@@ -34,7 +34,7 @@ void* route gives the right wxTextEntry*? false
 2. **`cpp/unsafe-cast` accepts the downcast too.** A C-style cast compiles in C++. `IsCStyleConvertible` returns false here; why needs investigation. A null-literal dummy expression of a class-pointer type is a likely suspect.
 3. **Optional, separate: `cpp/dynamic-cast`.** It is a new special form (analyzer, IR, codegen), so it is larger. Propose only after 1 lands.
 
-With 1 alone, cljn-wxwidgets needs no per-type C++ helpers.
+With 1 alone, cljn-wxwidgets would need no per-type C++ helpers.
 
 ## Implementation
 
@@ -42,7 +42,7 @@ Commit `a98db7e29` on branch `llm-wxwidgets-support` (`../clojurenative-wxwidget
 
 Clang keeps enforcing the rules, so these are still rejected: unrelated classes, a downcast from a virtual base, and dropping const with `cpp/cast`. Tests in `compiler+runtime/test/jank/cpp/cast/`: `pass-base-pointer-to-derived-pointer`, `…-with-offset` (second base), `pass-base-reference-to-derived-reference`, `pass-int-to-enum`, `pass-scoped-enum-to-int`, `fail-unrelated-class-pointers`, `fail-derived-from-virtual-base`, `fail-drop-const`, plus `unsafe-cast/pass-base-pointer-to-derived-pointer`. The full suite passes: 931 jank files, 128 doctest cases, both in a cmake build and in the Nix package build. The book's `cpp-interop/cast.md` documents the downcast.
 
-[`fixed.jank`](fixed.jank), run with `./run.sh fixed` inside `nix develop` from the repository root:
+[`fixed.jank`](fixed.jank), run with `./run.sh fixed` and `JANK` set to a build of that branch:
 
 ```text
 value: ä
@@ -57,4 +57,4 @@ Left open, both pre-existing and outside this fix:
 
 ## Contribution route
 
-If the issue is filed and the maintainers want a PR, the commit above is the starting point. It is one commit on `origin/main` with tests and docs. cljn-wxwidgets builds against it through its flake (see the [plan](../../plan.md#tooling)).
+If the issue is filed and the maintainers want a PR, the commit above is the starting point. It is one commit on `origin/main` with tests and docs. cljn-wxwidgets built against it until 2026-12-23; it now uses upstream ClojureNative and typed accessors in `native.hpp`.

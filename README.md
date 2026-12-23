@@ -24,16 +24,13 @@ Counter shows two ways to build the same window. In the [handles version](exampl
 
 ## Quickstart
 
-On Linux or macOS, you'll need a graphical desktop, Git with Git LFS, and Nix with `nix-command` and `flakes` enabled. The development shell supplies the compiler and wxWidgets. The first build can take half an hour or more because it builds and tests ClojureNative.
+On Linux or macOS, you'll need a graphical desktop, Git, and Nix with `nix-command` and `flakes` enabled. The development shell supplies the compiler and wxWidgets. The first build can take half an hour or more because it builds and tests ClojureNative.
 
-### 1. Get the two checkouts
+### 1. Get the code
 
-Start in a directory that can hold both repositories. The [flake](flake.nix) expects the compiler checkout **next to** `cljn-wxwidgets`, named `clojurenative-wxwidgets`. Use the support branch, which carries the [C++ cast fix](docs/upstream-issues/2026-12-20-cpp-downcast/README.md) and the macOS fixes, and initialize nested submodules.
+The [flake](flake.nix) fetches and builds upstream ClojureNative at the revision pinned in `flake.lock`; no separate compiler checkout is needed.
 
 ```sh
-git lfs install
-git clone --recurse-submodules --branch llm-wxwidgets-macos \
-  https://github.com/jasalt/clojurenative.git clojurenative-wxwidgets
 git clone https://github.com/jasalt/cljn-wxwidgets.git
 cd cljn-wxwidgets
 nix develop
