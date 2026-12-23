@@ -2,12 +2,9 @@
   description = "cljn-wxwidgets development shell";
 
   inputs = {
-    # Project-specific ClojureNative worktree next to this checkout, on branch
-    # llm-wxwidgets-support (origin/main plus fixes this library needs).
-    # No ref: Nix builds whatever is committed in that worktree.
-    # lfs=1: .github/img/banner.png is LFS-tracked; without it, fetches by rev
-    # get the pointer file and the narHash differs from a worktree fetch.
-    jank.url = "git+file:../clojurenative-wxwidgets?submodules=1&lfs=1";
+    # Upstream ClojureNative, pinned in flake.lock. To use a local checkout:
+    # nix develop --override-input jank 'git+file:../clojurenative?submodules=1'
+    jank.url = "git+https://github.com/clojurenative/clojurenative?ref=main&submodules=1";
     # wx must share ClojureNative's glibc, so take nixpkgs from ClojureNative.
     nixpkgs.follows = "jank/nixpkgs";
   };
@@ -22,7 +19,14 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           lib = pkgs.lib;
-          jankPkg = jank.packages.${system}.default;
+          # https://github.com/clojurenative/clojurenative/issues/1276: with the
+          # Darwin SDK's libc++, transitive includes bypass BDWGC's pthread_create
+          # redirect, so `future` threads are unknown to the GC and abort.
+          # Remove when that issue is fixed.
+          jankPkg = jank.packages.${system}.default.overrideAttrs (_:
+            pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+              NIX_CFLAGS_COMPILE = "-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES";
+            });
           wx = pkgs.wxwidgets_3_2;
         in
         {
